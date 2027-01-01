@@ -7,9 +7,12 @@ import hashlib, lzma, pathlib, re, shutil, subprocess, tarfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 DEBIAN = "https://deb.debian.org/debian/"
-WANTED = ["libxkbcommon0", "xkb-data", "libudev1", "libinput10", "libgbm1", "libstdc++6", "libfontconfig1", "libfreetype6", "libgcc-s1", "libc6", "alsa-utils"]
+WANTED = ["libxkbcommon0", "xkb-data", "libudev1", "libinput10", "libgbm1", "libstdc++6", "libfontconfig1", "libfreetype6", "libgcc-s1", "libc6", "alsa-utils",
+          # Bluetooth headphones
+          "bluez", "bluez-alsa-utils", "dbus-daemon"]
 # only needed to install packages, not to run them
-SKIP = {"debconf", "fonts-dejavu-core", "ttf-bitstream-vera", "fonts-freefont-ttf", "fonts-liberation", "dpkg", "install-info", "ucf", "sensible-utils"}
+SKIP = {"debconf", "fonts-dejavu-core", "ttf-bitstream-vera", "fonts-freefont-ttf", "fonts-liberation", "dpkg", "install-info", "ucf", "sensible-utils",
+        "udev", "default-dbus-system-bus", "dbus-system-bus", "init-system-helpers", "readline-common"}
 # pkg-config name: library, version
 LINKED = {"alsa": ("asound.so.2", "1.2.8"), "libudev": ("udev.so.1", "252"), "libinput": ("input.so.10", "1.22.1"),
           "xkbcommon": ("xkbcommon.so.0", "1.5.0"), "gbm": ("gbm.so.1", "22.3"), "fontconfig": ("fontconfig.so.1", "2.14.1")}
@@ -79,8 +82,23 @@ def main():
         shutil.copy(found.resolve(), lib / f"lib{short}.so")
         (lib / f"pc/{name}.pc").write_text(f"Name: {name}\nDescription: {name}\nVersion: {version}\nLibs: -L${{pcfiledir}}/.. -l{short}\nCflags:\n")
 
+    # Debian links this, its packages expect it
+    (root / "var").mkdir(exist_ok=True)
+    if not (root / "var/run").exists():
+        (root / "var/run").symlink_to("../run")
     for d in ("app", "music", "tmp", "dev", "sys", "proc", "run", "etc"):
         (root / d).mkdir(exist_ok=True)
+    (root / "etc/passwd").write_text("root:x:0:0:root:/tmp:/bin/sh\n")
+    (root / "etc/group").write_text("root:x:0:\naudio:x:29:\nbluetooth:x:30:\n")
+    # Bluetooth's programs talk over this bus. Only root runs here, and only root may use it
+    (root / "etc/dbus-1/turnmere.conf").write_text("""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=/run/dbus/system_bus_socket</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default"><deny user="*"/><allow user="root"/><allow own="*"/><allow send_destination="*"/><allow receive_type="method_call"/><allow receive_type="method_return"/><allow receive_type="error"/><allow receive_type="signal"/></policy>
+</busconfig>
+""")
     keep = ("usr/share/doc", "usr/share/man", "usr/share/locale", "usr/share/sounds", "var", "usr/share/bug", "usr/share/lintian")
     with tarfile.open(out / "root.tgz", "w:gz") as tar:
         def small(info):
