@@ -7,9 +7,10 @@ cd "$(dirname "$0")/.."
 O=${ORCHARD:-$(command -v orchard || echo "$HOME/.local/bin/orchard")}
 P=target/aarch64-unknown-linux-gnu/release/turnmere
 [ -f "$P" ] || { echo "build it first: tools/build-phone.sh"; exit 1; }
-"$O" exec -- test -d /run/turnmere/usr || "$O" push build/phone/root.tgz /run/root.tgz
+"$O" exec -- test -x /run/turnmere/usr/bin/bluealsa || "$O" push build/phone/root.tgz /run/root.tgz
 "$O" push "$P" /run/turnmere.new
 for f in start-player.sh keep-wifi.sh; do "$O" push "phone/$f" "/run/$f"; done
+"$O" push phone/a7-wifi-start /run/a7wifi
 # the phone does not know where it is: give it this computer's time zone
 zone=$(mktemp); trap 'rm -rf "$zone" "$songs"' EXIT
 tail -n 1 /etc/localtime > "$zone"; "$O" push "$zone" /run/turnmere.zone

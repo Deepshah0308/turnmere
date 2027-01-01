@@ -1,8 +1,8 @@
-import { Deck, Page, Entry, Album, Song, Artist, Output } from "store.slint";
+import { Deck, Page, Entry, Album, Song, Artist, Output, Network, Device } from "store.slint";
 import { Options } from "options.slint";
 import { Ink, Lines, Bold, Plain, Icon, Header } from "look.slint";
 import { ClickWheel } from "wheel.slint";
-export { Deck, Options, Album, Song, Artist }
+export { Deck, Options, Lines, Album, Song, Artist, Output, Network, Device }
 
 // A list on the upper panel. Drag to scroll, tap to open; the wheel does the same.
 component RowList inherits Rectangle {
@@ -123,7 +123,7 @@ component TouchPage inherits Rectangle {
     Header { }
     Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
     Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: root.title; font-size: 20px; }
-    if Deck.page != Page.quick && Deck.page != Page.note && Deck.page != Page.choice: Round { x: 260px; y: 32px; line: "M2 5H11M15 5H18M2 15H5M9 15H18M11 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"; label: "Control center"; clicked => { Deck.center(); } }
+    if !Deck.setup && Deck.screen != Page.note && Deck.screen != Page.choice: Round { x: 260px; y: 32px; line: "M2 5H11M15 5H18M2 15H5M9 15H18M11 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"; label: "Control center"; clicked => { Deck.center(); } }
     Flickable {
         y: 92px;
         height: parent.height - self.y;
@@ -151,6 +151,16 @@ component Panel inherits TouchPage {
     }
 }
 
+// The song that plays, at the bottom of the screen
+component NowStrip inherits Rectangle {
+    x: 10px; width: 300px; height: 72px; border-radius: 16px; background: Ink.tile;
+    TouchArea { clicked => { Deck.home-held(); } }
+    Image { x: 12px; y: 12px; width: 48px; height: 48px; source: Deck.cover; }
+    Bold { x: 72px; y: 14px; width: 156px; height: 22px; text: Deck.song.title; font-size: 16px; }
+    Plain { x: 72px; y: 37px; width: 156px; height: 20px; text: Deck.song.artist; font-size: 13px; }
+    PlayButtons { x: 236px; y: 8px; }
+}
+
 component HomeScreen inherits Rectangle {
     background: Ink.canvas;
     Header { title: Deck.notice; }
@@ -168,14 +178,7 @@ component HomeScreen inherits Rectangle {
         Bold { y: 66px; height: 20px; width: 100%; horizontal-alignment: center; text: app.name; font-size: 14px; color: parent.on ? Ink.focus-ink : Ink.primary; }
         area := TouchArea { clicked => { Deck.rows[0] = i; Deck.select(); } }
     }
-    if Deck.current >= 0: Rectangle {
-        x: 10px; y: 484px; width: 300px; height: 72px; border-radius: 16px; background: Ink.tile;
-        TouchArea { clicked => { Deck.home-held(); } }
-        Image { x: 12px; y: 12px; width: 48px; height: 48px; source: Deck.cover; }
-        Bold { x: 72px; y: 14px; width: 156px; height: 22px; text: Deck.song.title; font-size: 16px; }
-        Plain { x: 72px; y: 37px; width: 156px; height: 20px; text: Deck.song.artist; font-size: 13px; }
-        PlayButtons { x: 236px; y: 8px; }
-    }
+    if Deck.current >= 0: NowStrip { y: 484px; }
 }
 
 // Power or a minute of rest brings you here; Home or a swipe up opens the phone
@@ -311,6 +314,8 @@ component MediaRow inherits Rectangle {
     in property <string> detail;
     in property <image> cover;
     in property <string> icon;
+    in property <float> grid: 20;
+    in property <bool> faint;
     in property <string> end;
     in property <bool> on;
     height: 60px;
@@ -322,7 +327,7 @@ component MediaRow inherits Rectangle {
     if root.icon != "": Rectangle {
         x: 18px; y: 8px; width: 44px; height: 44px; border-radius: 10px;
         background: root.on ? Ink.focus-tile : Ink.tile;
-        Icon { line: root.icon; tint: root.on ? Ink.focus-ink : Ink.primary; }
+        Icon { grid: root.grid; line: root.icon; tint: root.on ? Ink.focus-ink : root.faint ? Ink.secondary : Ink.primary; }
     }
     Bold { x: 74px; y: 9px; height: 22px; width: 200px; text: root.title; color: root.on ? Ink.focus-ink : Ink.primary; font-size: 16px; }
     Plain { x: 74px; y: 30px; height: 20px; width: 200px; text: root.detail; color: root.on ? Ink.focus-ink : Ink.secondary; font-size: 13px; }
@@ -335,6 +340,32 @@ component SongRow inherits MediaRow {
     detail: root.song.artist;
     cover: Deck.albums[root.song.album].cover;
     end: Deck.current >= 0 && Deck.song == root.song ? Deck.menu[0].line : "";
+}
+
+// Where the song is; drag to move it
+component ProgressLine inherits Rectangle {
+    height: 44px;
+    property <float> part: clamp(Deck.shown-position / Deck.song.seconds, 0, 1);
+    Rectangle { x: 16px; y: 4px; width: 288px; height: 5px; border-radius: 2.5px; background: Deck.album.top.mix(white, 0.65); }
+    Rectangle { x: 16px; y: 4px; width: 288px * root.part; height: 5px; border-radius: 2.5px; background: Deck.album.accent; }
+    Rectangle { property <length> size: Deck.seeking ? 14px : 8px; x: 16px + 288px * root.part - self.size / 2; y: 6.5px - self.size / 2; width: self.size; height: self.size; border-radius: self.size / 2; background: Ink.primary; }
+    Bold { x: 16px; y: 15px; height: 20px; text: Deck.time(Deck.shown-position); font-size: 13px; }
+    Bold { x: 204px; y: 15px; width: 100px; height: 20px; horizontal-alignment: right; text: Deck.current < 0 ? "" : "−" + Deck.time(max(0, Deck.song.seconds - Deck.shown-position)); color: Ink.warm; font-size: 13px; }
+    bar := TouchArea {
+        property <length> from;
+        property <bool> dragged;
+        enabled: Deck.taps || Deck.touch-player;
+        y: 0; height: 44px;
+        // a tap does nothing, only a drag moves the song
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { self.from = self.mouse-x; self.dragged = false; }
+            else if (e.kind == PointerEventKind.up && self.dragged) { Deck.finish-seek(); }
+        }
+        moved => {
+            if (abs(self.mouse-x - self.from) > 8px) { self.dragged = true; }
+            if (self.dragged && Deck.current >= 0) { Deck.seeking = true; Deck.seek-to = floor(clamp((self.mouse-x - 16px) / 288px, 0, 1) * (Deck.song.seconds - 1)); }
+        }
+    }
 }
 
 component NowPlaying inherits Rectangle {
@@ -355,27 +386,7 @@ component NowPlaying inherits Rectangle {
     if !Deck.seeking: Chevron { x: 288px; y: 200px; tint: Ink.warm; }
     TouchArea { enabled: Deck.taps; y: 188px; height: 44px; clicked => { Deck.open(Page.speakers, 0); } }
 
-    property <float> part: clamp(Deck.shown-position / Deck.song.seconds, 0, 1);
-    Rectangle { x: 16px; y: 236px; width: 288px; height: 5px; border-radius: 2.5px; background: Deck.album.top.mix(white, 0.65); }
-    Rectangle { x: 16px; y: 236px; width: 288px * root.part; height: 5px; border-radius: 2.5px; background: Deck.album.accent; }
-    Rectangle { property <length> size: Deck.seeking ? 14px : 8px; x: 16px + 288px * root.part - self.size / 2; y: 238.5px - self.size / 2; width: self.size; height: self.size; border-radius: self.size / 2; background: Ink.primary; }
-    Bold { x: 16px; y: 247px; height: 20px; text: Deck.time(Deck.shown-position); font-size: 13px; }
-    Bold { x: 204px; y: 247px; width: 100px; height: 20px; horizontal-alignment: right; text: Deck.current < 0 ? "" : "−" + Deck.time(max(0, Deck.song.seconds - Deck.shown-position)); color: Ink.warm; font-size: 13px; }
-    bar := TouchArea {
-        property <length> from;
-        property <bool> dragged;
-        enabled: Deck.taps;
-        y: 232px; height: 44px;
-        // a tap does nothing, only a drag moves the song
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) { self.from = self.mouse-x; self.dragged = false; }
-            else if (e.kind == PointerEventKind.up && self.dragged) { Deck.finish-seek(); }
-        }
-        moved => {
-            if (abs(self.mouse-x - self.from) > 8px) { self.dragged = true; }
-            if (self.dragged && Deck.current >= 0) { Deck.seeking = true; Deck.seek-to = floor(clamp((self.mouse-x - 16px) / 288px, 0, 1) * (Deck.song.seconds - 1)); }
-        }
-    }
+    ProgressLine { y: 232px; }
 }
 
 component Clock inherits Rectangle {
@@ -398,7 +409,7 @@ component Keyboard inherits Rectangle {
         property <int> line: i < 10 ? 0 : i < 20 ? 1 : i < 29 ? 2 : i < 38 ? 3 : 4;
         property <bool> side: i == 36 || i == 37 || i == 38 || i == 40;
         property <bool> lit: area.pressed || (i == 36 && Deck.layer == 1);
-        property <string> text: i < 36 ? Deck.key(i) : i == 38 ? (Deck.layer == 2 ? "abc" : "#+=") : i == 39 ? "space" : i == 40 ? "." : "";
+        property <string> text: i < 36 ? Deck.key(i) : i == 38 ? (Deck.layer == 2 ? "abc" : "#+=") : i == 39 ? (area.slid && area.pressed ? "‹   ›" : "space") : i == 40 ? "." : "";
         x: i < 20 ? mod(i, 10) * 32px : i < 29 ? 16px + (i - 20) * 32px : i < 36 ? 48px + (i - 29) * 32px : i == 36 || i == 38 ? 0 : i == 39 ? 48px : 272px;
         y: 2px + self.line * 44px;
         width: self.side ? 48px : i == 39 ? 224px : 32px;
@@ -412,12 +423,40 @@ component Keyboard inherits Rectangle {
             if i != 36 && i != 37: Bold { width: 100%; horizontal-alignment: center; text: cell.text; font-size: i == 38 || i == 39 ? 13px : 19px; color: area.pressed ? Ink.focus-ink : Ink.primary; }
             if i == 36 || i == 37: Icon { line: i == 36 ? "M10 3L17 10H13V17H7V10H3Z" : "M7 4H18V16H7L1 10ZM10 7.5L15 12.5M15 7.5L10 12.5"; tint: cell.lit ? Ink.focus-ink : Ink.primary; }
         }
-        // it types when the finger lands, so fast typing loses nothing
-        area := TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { Deck.type(i); } } }
+        // it types when the finger lands, so fast typing loses nothing. Only space waits: sliding on it moves the cursor
+        area := TouchArea {
+            property <length> from;
+            property <bool> slid;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    self.from = self.mouse-x; self.slid = false;
+                    if (i < 36 || i == 40) { root.popup = cell.text; root.popup-x = cell.x + cell.width / 2; root.popup-y = cell.y; }
+                    if (i != 39) { Deck.type(i); }
+                } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                    root.popup = "";
+                    if (i == 39 && !self.slid && e.kind == PointerEventKind.up) { Deck.type(39); }
+                }
+            }
+            moved => {
+                if (i == 39 && abs(self.mouse-x - self.from) >= 9px) {
+                    self.slid = true;
+                    Deck.move-cursor(round((self.mouse-x - self.from) / 9px));
+                    self.from += round((self.mouse-x - self.from) / 9px) * 9px;
+                }
+            }
+        }
         // a held Delete goes on
         property <int> held;
         Timer { interval: 110ms; running: i == 37 && area.pressed; triggered => { cell.held += 1; if (cell.held > 4) { Deck.type(37); } } }
         changed lit => { self.held = 0; }
+    }
+    // the letter under the finger, where you can see it
+    property <string> popup;
+    property <length> popup-x;
+    property <length> popup-y;
+    if root.popup != "": Rectangle {
+        x: clamp(root.popup-x - 27px, 2px, 264px); y: root.popup-y - 62px; width: 54px; height: 60px; border-radius: 12px; background: Ink.focus;
+        Bold { width: 100%; horizontal-alignment: center; text: root.popup; font-size: 32px; color: Ink.focus-ink; }
     }
 }
 
@@ -433,10 +472,16 @@ component Field inherits Rectangle {
     accessible-role: text-input;
     accessible-label: root.hint;
     accessible-value: root.hidden ? "" : root.text;
+    property <int> tail: root.active ? Deck.tail : 0;
     Rectangle { x: 14px; width: root.room; clip: true;
-        input := TextInput { accessible-role: none; x: min(0px, root.room - self.preferred-width - 3px); width: self.preferred-width; height: 100%; text: root.text; read-only: true; input-type: root.hidden ? InputType.password : InputType.text;
+        // as wide as the text before the cursor, which stays in sight
+        ruler := TextInput { visible: false; accessible-role: none; width: self.preferred-width; text: Deck.before(root.text, root.tail); read-only: true; font-size: 17px; font-weight: 700; }
+        property <length> caret: root.hidden ? (root.text.character-count - root.tail) * 13px : ruler.text == "" ? 0px : ruler.preferred-width;
+        input := TextInput { visible: !root.hidden; accessible-role: none; x: min(0px, root.room - parent.caret - 3px); width: self.preferred-width; height: 100%; text: root.text; read-only: true;
             color: Ink.primary; font-size: 17px; font-weight: 700; vertical-alignment: center; }
-        if root.active: Rectangle { x: input.x + input.width + 1px; width: 2px; height: 22px; background: Ink.focus; }
+        // the font has no letter for a hidden one
+        for i in root.hidden ? root.text.character-count : 0: Rectangle { x: input.x + 1px + i * 13px; width: 9px; height: 9px; border-radius: 4.5px; background: Ink.primary; }
+        if root.active: Rectangle { x: input.x + parent.caret + 1px; width: 2px; height: 22px; background: Ink.focus; }
     }
     if root.text == "": Plain { x: 22px; height: 100%; text: root.hint; font-size: 15px; }
     // the line is only shown here, the keyboard below writes it
@@ -466,9 +511,9 @@ component ServerPage inherits Rectangle {
     Header { }
     Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
     Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: "Jellyfin"; font-size: 20px; }
-    Field { x: 10px; y: 90px; width: 300px; text: Deck.server; hint: "Address, like music.example.org"; active: Deck.field == 0; chosen => { Deck.field = 0; } }
-    Field { x: 10px; y: 142px; width: 300px; text: Deck.user; hint: "User name"; active: Deck.field == 1; chosen => { Deck.field = 1; } }
-    Field { x: 10px; y: 194px; width: 246px; text: Deck.secret; hint: "Password"; hidden: !root.seen; active: Deck.field == 2; chosen => { Deck.field = 2; } }
+    Field { x: 10px; y: 90px; width: 300px; text: Deck.server; hint: "Address, like music.example.org"; active: Deck.field == 0; chosen => { Deck.edit-field(0); } }
+    Field { x: 10px; y: 142px; width: 300px; text: Deck.user; hint: "User name"; active: Deck.field == 1; chosen => { Deck.edit-field(1); } }
+    Field { x: 10px; y: 194px; width: 246px; text: Deck.secret; hint: "Password"; hidden: !root.seen; active: Deck.field == 2; chosen => { Deck.edit-field(2); } }
     Round { x: 258px; y: 189px; label: root.seen ? "Hide password" : "Show password"; line: "M1 10Q10 0 19 10Q10 20 1 10M10 7a3 3 0 1 1-.01 0" + (root.seen ? "" : "M3 17L17 3"); clicked => { root.seen = !root.seen; } }
     Plain { x: 20px; y: 242px; width: 280px; height: 38px; text: Deck.server-text; horizontal-alignment: center; font-size: 14px; wrap: word-wrap; }
     Rectangle {
@@ -482,6 +527,171 @@ component ServerPage inherits Rectangle {
     Keyboard { y: 344px; }
 }
 
+component Switch inherits Rectangle {
+    in property <string> name;
+    in property <string> value;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked <=> area.clicked;
+    height: 56px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: switch;
+    accessible-label: root.name;
+    accessible-checked: root.on;
+    accessible-action-default => { area.clicked(); }
+    Bold { x: 20px; width: 110px; text: root.name; font-size: 17px; }
+    Plain { x: 110px; width: 126px; text: root.value; font-size: 13px; horizontal-alignment: right; }
+    Rectangle { x: 248px; width: 52px; height: 30px; border-radius: 15px; background: root.on ? Ink.focus : Ink.command;
+        Rectangle { x: root.on ? 25px : 3px; width: 24px; height: 24px; border-radius: 12px; background: root.on ? Ink.focus-ink : Ink.primary; animate x { duration: 120ms; } }
+    }
+    area := TouchArea { enabled: root.enabled; }
+}
+
+component Hint inherits Plain { x: 20px; width: 280px; height: 36px; font-size: 14px; wrap: word-wrap; }
+
+component WifiPage inherits TouchPage {
+    title: "Wi-Fi"; content: 92px + Deck.networks.length * 60px;
+    Switch { y: 0; name: "Wi-Fi"; on: Deck.wifi > 0; enabled: Deck.wifi >= 0; value: Deck.wifi < 0 ? "Not available" : ""; clicked => { Deck.idle = 0; Deck.radio(true, Deck.wifi == 0); } }
+    Hint { y: 56px; text: Deck.radio-text != "" ? Deck.radio-text : Deck.wifi <= 0 ? "" : Deck.networks.length == 0 ? "Searching…" : "Choose a network"; }
+    for n[i] in Deck.wifi > 0 ? Deck.networks : []: MediaRow {
+        y: 92px + i * 60px; title: n.name; icon: Lines.wifi; grid: 24; faint: n.bars < 2; on: tap.pressed;
+        detail: Deck.busy == n.name ? "Joining…" : n.joined ? "Connected" : n.lock == 2 ? "Not supported" : n.known ? "Saved" : n.lock == 1 ? "Password needed" : "Open, without a password";
+        end: n.joined ? "M3 10L8 15L17 5" : n.lock > 0 ? "M6 9V6a4 4 0 1 1 8 0V9M4 9H16V17H4Z" : "";
+        tap := TouchArea { clicked => { Deck.choose-network(n); } }
+    }
+}
+
+// A wide button
+component Wide inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong;
+    callback clicked <=> area.clicked;
+    x: 10px; width: 300px; height: 50px; border-radius: 16px;
+    background: root.strong || area.pressed ? Ink.focus : Ink.tile;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { area.clicked(); }
+    Bold { width: 100%; horizontal-alignment: center; text: root.text; font-size: 17px; color: root.strong || area.pressed ? Ink.focus-ink : Ink.primary; }
+    area := TouchArea { }
+}
+
+component PasswordPage inherits Rectangle {
+    property <bool> seen;
+    background: Ink.canvas;
+    Header { }
+    Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
+    Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: Deck.wanted; font-size: 20px; }
+    Field { x: 10px; y: 110px; width: 246px; text: Deck.wifi-word; hint: "Wi-Fi password"; hidden: !root.seen; active: true; }
+    Round { x: 258px; y: 105px; label: root.seen ? "Hide password" : "Show password"; line: "M1 10Q10 0 19 10Q10 20 1 10M10 7a3 3 0 1 1-.01 0" + (root.seen ? "" : "M3 17L17 3"); clicked => { root.seen = !root.seen; } }
+    Hint { y: 168px; horizontal-alignment: center; text: Deck.radio-text; }
+    Wide { y: 284px; text: "Join"; strong: true; opacity: Deck.busy != "" ? 0.6 : 1; clicked => { Deck.send-password(); } }
+    Keyboard { y: 344px; }
+}
+
+component BluetoothPage inherits TouchPage {
+    title: "Bluetooth"; content: 92px + Deck.devices.length * 60px;
+    Switch { y: 0; name: "Bluetooth"; on: Deck.bluetooth > 0; enabled: Deck.bluetooth >= 0; value: Deck.bluetooth < 0 ? "Not available" : ""; clicked => { Deck.idle = 0; Deck.radio(false, Deck.bluetooth == 0); } }
+    Hint { y: 56px; text: Deck.radio-text != "" ? Deck.radio-text : Deck.bluetooth <= 0 ? "" : Deck.devices.length == 0 ? "Searching… Turn on pairing mode" : "Choose your headphones"; }
+    for d[i] in Deck.bluetooth > 0 ? Deck.devices : []: MediaRow {
+        y: 92px + i * 60px; title: d.name; icon: Lines.headphones; on: tap.pressed;
+        detail: Deck.busy == d.address ? (d.connected ? "Disconnecting…" : "Connecting…") : d.connected ? "Connected, tap to disconnect" : d.paired ? "Tap to connect" : "New, tap to pair";
+        tap := TouchArea { clicked => { Deck.choose-device(d); } }
+        if d.paired: Round { x: 262px; y: 2px; line: "M5 5L15 15M15 5L5 15"; label: "Forget " + d.name; clicked => { Deck.idle = 0; Deck.forget-device(d.address); } }
+    }
+}
+
+// Two things to choose from, side by side, each with a small drawing
+component Card inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked <=> area.clicked;
+    y: 190px; width: 145px; height: 220px; border-radius: 18px; background: Ink.tile;
+    border-width: root.on ? 3px : 0px; border-color: Ink.focus;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-action-default => { area.clicked(); }
+    @children
+    Bold { y: 180px; height: 26px; width: 100%; horizontal-alignment: center; text: root.text; font-size: 15px; }
+    area := TouchArea { }
+}
+
+component Small inherits Rectangle { x: 37px; y: 18px; width: 71px; height: 148px; border-radius: 10px; }
+
+// The first start, like a new phone. Every question can wait
+component Welcome inherits Rectangle {
+    property <int> step: Deck.setup-step;
+    background: Ink.canvas;
+    Header { }
+    if root.step > 0: Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.setup-back(); } }
+    if root.step == 0: Icon { x: 110px; y: 120px; width: 100px; height: 100px; grid: 24; stroke: 5px; line: Deck.apps[0].line; tint: Ink.focus; }
+    Bold { x: 20px; y: root.step == 0 ? 250px : 92px; width: 280px; height: 36px; horizontal-alignment: center; font-size: root.step == 0 ? 34px : 26px;
+        text: root.step == 0 ? "Hello" : root.step == 1 ? "Dark or light?" : root.step == 2 ? "Join your Wi-Fi" : root.step == 3 ? "Your player" : root.step == 4 ? "Your Jellyfin music" : root.step == 5 ? "Headphones" : "All set"; }
+    Text { x: 24px; y: root.step == 0 ? 296px : 134px; width: 272px; horizontal-alignment: center; wrap: word-wrap; color: Ink.secondary; font-size: 15px;
+        text: root.step == 0 ? "This phone is a music player now. Let's set it up." :
+            root.step == 1 ? "You can change all of this later in Settings." :
+            root.step == 2 ? (Deck.wifi == 2 ? "Connected" + (Deck.wifi-name == "" ? "" : " to " + Deck.wifi-name) : "For music from your own server.") :
+            root.step == 3 ? "Turn a wheel like on old music players, or use the whole screen." :
+            root.step == 4 ? (Deck.server-state == 2 ? Deck.server-text : "Sign in to your own Jellyfin server. Without one, copy songs to the phone with your computer.") :
+            root.step == 5 ? (Deck.outputs.length > 1 ? "Connected to " + Deck.outputs[1].name : "Pair Bluetooth headphones or a speaker.") :
+            "Press Home for your apps, and hold it for the song that plays. Pull down from the top for sound and brightness."; }
+    if root.step == 2 || root.step == 4 || root.step == 5: Icon { x: 110px; y: 244px; width: 100px; height: 100px; grid: root.step == 5 ? 20 : 24; stroke: 5px; tint: Ink.focus;
+        line: root.step == 2 ? Lines.wifi : root.step == 4 ? "M7 18a4.5 4.5 0 1 1 .6-9A5.5 5.5 0 0 1 18 10.5A3.8 3.8 0 1 1 18 18Z" : Lines.headphones; }
+    if root.step == 1: Card { x: 10px; text: "Dark"; on: Options.chosen[Options.theme] == 0; clicked => { Deck.idle = 0; Options.chosen[Options.theme] = 0; }
+        Small { background: #10141c; Rectangle { x: 8px; y: 20px; width: 55px; height: 12px; border-radius: 4px; background: #80e4ce; } Rectangle { x: 8px; y: 40px; width: 40px; height: 8px; border-radius: 4px; background: #b9c4d4; } Rectangle { x: 8px; y: 56px; width: 48px; height: 8px; border-radius: 4px; background: #b9c4d4; } } }
+    if root.step == 1: Card { x: 165px; text: "Light"; on: Options.chosen[Options.theme] == 1; clicked => { Deck.idle = 0; Options.chosen[Options.theme] = 1; }
+        Small { background: #f6f8fb; Rectangle { x: 8px; y: 20px; width: 55px; height: 12px; border-radius: 4px; background: #096557; } Rectangle { x: 8px; y: 40px; width: 40px; height: 8px; border-radius: 4px; background: #46536a; } Rectangle { x: 8px; y: 56px; width: 48px; height: 8px; border-radius: 4px; background: #46536a; } } }
+    if root.step == 3: Card { x: 10px; text: "Click wheel"; on: !Deck.touch-player; clicked => { Deck.idle = 0; Options.chosen[Options.style] = 0; }
+        Small { background: Ink.canvas; Rectangle { x: 6px; y: 10px; width: 59px; height: 54px; border-radius: 5px; background: Ink.command; } Rectangle { x: 8px; y: 80px; width: 55px; height: 55px; border-radius: 27.5px; border-width: 15px; border-color: Ink.focus; } } }
+    if root.step == 3: Card { x: 165px; text: "Touch"; on: Deck.touch-player; clicked => { Deck.idle = 0; Options.chosen[Options.style] = 1; }
+        Small { background: Ink.canvas; Rectangle { x: 8px; y: 14px; width: 55px; height: 55px; border-radius: 5px; background: Ink.command; } Rectangle { x: 8px; y: 86px; width: 55px; height: 4px; border-radius: 2px; background: Ink.focus; } Rectangle { x: 25px; y: 106px; width: 21px; height: 21px; border-radius: 10.5px; background: Ink.focus; } } }
+    property <bool> ready: root.step == 2 ? Deck.wifi == 2 : root.step == 4 ? Deck.server-state == 2 : root.step == 5 ? Deck.outputs.length > 1 : true;
+    property <bool> asks: root.step == 2 || root.step == 4 || root.step == 5;
+    Wide { y: root.asks ? 430px : 490px; strong: true;
+        text: root.step == 0 ? "Get started" : root.step == 6 ? "Start listening" : root.ready ? "Continue" : root.step == 2 ? "Choose a network" : root.step == 4 ? "Sign in" : "Find headphones";
+        clicked => { if (root.ready) { Deck.setup-next(); } else { Deck.open(root.step == 2 ? Page.wifi : root.step == 4 ? Page.server : Page.bluetooth, 0); } } }
+    if root.asks: Wide { y: 490px; text: !root.ready ? "Not now" : root.step == 2 ? "Another network" : root.step == 4 ? "Account" : "Other headphones";
+        clicked => { if (!root.ready) { Deck.setup-next(); } else { Deck.open(root.step == 2 ? Page.wifi : root.step == 4 ? Page.server : Page.bluetooth, 0); } } }
+    for i in 7: Rectangle { x: 118px + i * 13px; y: 552px; width: 6px; height: 6px; border-radius: 3px; background: i == root.step ? Ink.focus : Ink.command; }
+}
+
+// --- the player without the wheel: the same lists on the whole screen
+
+// Rows of 60 points. Only those in sight exist, so thousands of songs cost nothing
+component Long inherits Rectangle {
+    in property <string> title;
+    in property <int> length;
+    out property <int> first: max(0, floor(-area.content-y / 60px));
+    background: Ink.canvas;
+    Header { }
+    Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
+    Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: root.title; font-size: 20px; }
+    if root.length == 0: Plain { x: 20px; y: 180px; width: 280px; height: 100px; wrap: word-wrap; horizontal-alignment: center; text: "No music yet. Sign in to Jellyfin in Settings, or copy songs to the phone."; font-size: 16px; }
+    area := Flickable {
+        y: 92px; height: parent.height - self.y - (Deck.current >= 0 ? 76px : 0px);
+        content-height: max(self.height, root.length * 60px);
+        flicked => { Deck.idle = 0; }
+        @children
+    }
+    if Deck.current >= 0: NowStrip { y: 492px; }
+}
+
+component Pick inherits TouchArea { in property <int> index; clicked => { Deck.rows[Deck.depth] = self.index; Deck.select(); } }
+
+component TouchPlayer inherits Rectangle {
+    background: @linear-gradient(180deg, Deck.album.top 0%, Deck.album.bottom 100%);
+    Header { title: Deck.problem; }
+    Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
+    Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: Deck.loading ? "Loading…" : "Now playing"; font-size: 16px; }
+    Round { x: 260px; y: 32px; line: Lines.sound; label: "Choose speaker"; clicked => { Deck.open(Page.speakers, 0); } }
+    Image { x: 40px; y: 92px; width: 240px; height: 240px; source: Deck.cover; }
+    Bold { x: 20px; y: 344px; width: 280px; height: 28px; horizontal-alignment: center; text: Deck.song.title; font-size: 21px; }
+    Plain { x: 20px; y: 372px; width: 280px; height: 22px; horizontal-alignment: center; color: Ink.warm; text: Deck.song.artist; font-size: 15px; }
+    ProgressLine { y: 404px; }
+    PlayButtons { x: 60px; y: 448px; all: true; }
+    Level { x: 10px; y: 512px; height: 46px; line: Lines.sound; name: "Volume"; value: Deck.volume; set(v) => { Deck.volume = v; } }
+}
+
 export component Turnmere inherits Window {
     title: "Turnmere";
     // the 5S screen: 640 x 1136 pixels at 2x
@@ -491,6 +701,10 @@ export component Turnmere inherits Window {
     default-font-family: "DM Sans";
     // the program saves choices and sets the volume, the screen's light and its level
     callback changed-something();
+    // the radios only search while you look at their page
+    callback searching(/* Wi-Fi */ bool, /* Bluetooth */ bool);
+    property <Page> looked-at: Deck.screen;
+    changed looked-at => { root.searching(Deck.screen == Page.wifi, Deck.screen == Page.bluetooth); }
     property <bool> dark: Deck.dark;
     changed dark => { root.changed-something(); }
     property <int> light: Deck.light;
@@ -541,6 +755,36 @@ export component Turnmere inherits Window {
     if Deck.screen == Page.home: HomeScreen { }
     if Deck.screen == Page.lock: LockScreen { }
     if Deck.screen == Page.clock: Clock { }
+    if Deck.in-music && Deck.touch-player: Rectangle {
+        if Deck.screen == Page.music: Long {
+            title: "Music"; length: Deck.menu.length;
+            for entry[i] in Deck.menu: MenuRow { y: i * 60px; height: 60px; entry: entry; on: pick1.pressed; value: i == 0 ? (Deck.current >= 0 ? Deck.song.title : "") : entry.page == Page.choice ? Options.settings[entry.setting].options[Options.chosen[entry.setting]] : ""; pick1 := Pick { index: i; } }
+        }
+        if Deck.screen == Page.songs: songs := Long {
+            title: "Songs"; length: Deck.by-title.length;
+            for k in 9: SongRow { property <int> i: songs.first + k; visible: self.i < songs.length; y: self.i * 60px; song: Deck.songs[Deck.by-title[self.i]]; on: pick2.pressed; pick2 := Pick { index: parent.i; } }
+        }
+        if Deck.screen == Page.albums: albums := Long {
+            title: "Albums"; length: Deck.albums.length;
+            for k in 9: MediaRow { property <int> i: albums.first + k; property <Album> album: Deck.albums[self.i]; visible: self.i < albums.length; y: self.i * 60px; title: self.album.name; detail: self.album.artist; cover: self.album.cover; on: pick3.pressed; end: "M13 5l5 5l-5 5"; pick3 := Pick { index: parent.i; } }
+        }
+        if Deck.screen == Page.artists: artists := Long {
+            title: "Artists"; length: Deck.artists.length;
+            for k in 9: MediaRow { property <int> i: artists.first + k; property <Artist> artist: Deck.artists[self.i]; visible: self.i < artists.length; y: self.i * 60px; title: self.artist.name; detail: self.artist.detail; cover: self.artist.cover; on: pick4.pressed; end: "M13 5l5 5l-5 5"; pick4 := Pick { index: parent.i; } }
+        }
+        if Deck.screen == Page.album || Deck.screen == Page.artist: one := Long {
+            property <bool> album: Deck.screen == Page.album;
+            property <[int]> list: self.album ? Deck.albums[Deck.subject].songs : Deck.artists[Deck.subject].songs;
+            title: self.album ? Deck.albums[Deck.subject].name : Deck.artists[Deck.subject].name; length: self.list.length + 1;
+            MediaRow { y: 0; title: one.album ? "Play album" : "Play all"; detail: one.album ? Deck.albums[Deck.subject].artist : Deck.artists[Deck.subject].detail; cover: one.album ? Deck.albums[Deck.subject].cover : Deck.artists[Deck.subject].cover; on: all.pressed; all := Pick { index: 0; } }
+            for k in 9: SongRow { property <int> i: one.first + k; visible: self.i > 0 && self.i < one.length; y: self.i * 60px; song: Deck.songs[one.list[max(0, self.i - 1)]]; on: pick5.pressed; pick5 := Pick { index: parent.i; } }
+        }
+        if Deck.screen == Page.now: TouchPlayer { }
+    }
+    if Deck.screen == Page.welcome: Welcome { }
+    if Deck.screen == Page.wifi: WifiPage { }
+    if Deck.screen == Page.password: PasswordPage { }
+    if Deck.screen == Page.bluetooth: BluetoothPage { }
     if Deck.screen == Page.search: SearchPage { }
     if Deck.screen == Page.server && Deck.server-state != 2: ServerPage { }
     if Deck.screen == Page.server && Deck.server-state == 2: Panel { title: "Jellyfin"; message: Deck.server-text; actions: ["Done", "Sign out"]; }
@@ -550,7 +794,8 @@ export component Turnmere inherits Window {
     }
     if Deck.screen == Page.settings: TouchPage {
         title: "Settings"; content: (Options.categories.length - 1) * 56px;
-        for group[i] in Options.categories: TouchLine { visible: i < Options.categories.length - 1; y: i * 56px; index: i; name: group.name; icon: group.line; arrow: true; }
+        for group[i] in Options.categories: TouchLine { visible: i < Options.categories.length - 1; y: i * 56px; index: i; name: group.name; icon: group.line; arrow: true;
+            value: group.items[0] == Options.wifi ? (Deck.wifi == 2 ? Deck.wifi-name : Deck.wifi == 0 ? "Off" : "") : group.items[0] == Options.bluetooth ? (Deck.outputs.length > 1 ? Deck.outputs[1].name : Deck.bluetooth == 0 ? "Off" : "") : ""; }
     }
     if Deck.screen == Page.category: TouchPage {
         title: Deck.notice != "" ? Deck.notice : Options.categories[Deck.subject].name; content: Options.categories[Deck.subject].items.length * 56px;

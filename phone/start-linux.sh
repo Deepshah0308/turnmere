@@ -33,4 +33,4 @@ while :; do
     *) wait_ms=$(( wait_ms > 1000 ? wait_ms - 500 : 1000 )); big '1;30;47' "iOS is starting: a bit too late, or Home slipped" "Next time the computer speaks sooner." "Wait until the phone shows its lock screen."; say "Not yet. Once more."; sleep ${PAUSE:-12};;
   esac
 done
-echo "done" >> "$ST"; echo; echo "   Linux is running. Next: phone/join-wifi.sh and phone/install.sh"
+echo "done" >> "$ST"; echo; echo "   Linux is running. Next: phone/install.sh"

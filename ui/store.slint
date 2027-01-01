@@ -2,7 +2,7 @@
 // The program around it (src/main.rs) fills in the songs, plays them and keeps the time.
 import { Options } from "options.slint";
 
-export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server }
+export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server, wifi, password, bluetooth, welcome }
 
 export struct Album {
     name: string, artist: string, cover: image, songs: [int],
@@ -12,6 +12,9 @@ export struct Song { title: string, artist: string, album: int, seconds: int }
 export struct Artist { name: string, detail: string, cover: image, songs: [int] }
 // setting: which one a line with Page.choice changes
 export struct Entry { name: string, page: Page, setting: int, line: string, solid: string, tint: color }
+// lock: 0 open, 1 needs a password, 2 a kind this phone cannot join
+export struct Network { name: string, bars: int, lock: int, known: bool, joined: bool }
+export struct Device { name: string, address: string, paired: bool, connected: bool }
 export struct Output { name: string, detail: string, line: string }
 
 export global Deck {
@@ -63,8 +66,8 @@ export global Deck {
         { name: "Stopwatch", page: Page.stopwatch },
     ];
     out property <[int]> minutes: [1, 5, 10, 15, 30, 60];
-    out property <[Output]> outputs: [
-        { name: "This phone", detail: "Built-in speaker", line: "M3 17V4Q3 2 5 2H15Q17 2 17 4V17Q17 19 15 19H5Q3 19 3 17ZM8 16H12" },
+    in-out property <[Output]> outputs: [
+        { name: "This phone", detail: "", line: "M3 17V4Q3 2 5 2H15Q17 2 17 4V17Q17 19 15 19H5Q3 19 3 17ZM8 16H12" },
     ];
     // rows of 10, 10, 9 and 7, then shift, delete, symbols, space and the point
     out property <[string]> keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "a", "s", "d", "f", "g", "h", "j", "k", "l", "z", "x", "c", "v", "b", "n", "m"];
@@ -83,6 +86,8 @@ export global Deck {
     in-out property <bool> volume-shown;
     out property <Song> song: self.current >= 0 ? self.songs[self.current] : { title: "Nothing playing", seconds: 1 };
     out property <Album> album: self.current >= 0 ? self.albums[self.song.album] : { top: #202734, bottom: #10141c, accent: #80e4ce };
+    // the program moves the sound there
+    callback use-output(int);
     out property <int> shown-position: self.seeking ? self.seek-to : self.position;
 
     public function play-from(queue: [int], at: int) { self.queue = queue; self.at = at; self.begin(); }
@@ -168,11 +173,14 @@ export global Deck {
     in-out property <string> notice;
     out property <int> subject: self.subjects[self.seen];
     // the click wheel is for browsing and playing music, everything else is for the finger
+    // Settings has a player without it, for those who like that better
+    out property <bool> touch-player: Options.chosen[Options.style] == 1;
     out property <bool> wheel: self.page != Page.quick && self.wheel-seen;
-    out property <bool> wheel-seen: self.screen == Page.music || self.screen == Page.songs || self.screen == Page.albums || self.screen == Page.album || self.screen == Page.artists ||
+    out property <bool> wheel-seen: self.in-music && !self.touch-player;
+    out property <bool> in-music: self.screen == Page.music || self.screen == Page.songs || self.screen == Page.albums || self.screen == Page.album || self.screen == Page.artists ||
         self.screen == Page.artist || self.screen == Page.now;
     // some pages wait for an answer first
-    out property <bool> pulls: self.page != Page.quick && self.page != Page.lock && self.page != Page.note && self.page != Page.choice && self.page != Page.elapsed;
+    out property <bool> pulls: !self.setup && self.page != Page.quick && self.page != Page.lock && self.page != Page.note && self.page != Page.choice && self.page != Page.elapsed;
     out property <bool> taps: Options.chosen[Options.tap] == 1;
     out property <Page> page: self.trail[self.depth];
     // the control center slides over a page, which stays visible below it
@@ -193,6 +201,9 @@ export global Deck {
         self.seeking = false;
         self.notice = "";
         self.layer = 0;
+        self.tail = 0;
+        if (page == Page.wifi) { self.radio-text = ""; }
+        if (page == Page.bluetooth) { self.radio-text = ""; }
         if (page == Page.server) { self.secret = ""; self.field = self.server == "" ? 0 : self.user == "" ? 1 : 2; if (self.server-state == 0) { self.server-text = ""; } }
         if (self.depth == 0 && (page == Page.music || page == Page.now)) { self.depth = self.music-left; }
         if (page == Page.music || (page == Page.now && self.page == Page.now)) { return; }
@@ -226,6 +237,9 @@ export global Deck {
         else if (index == Options.level) { self.open(Page.quick, 0); }
         else if (index == Options.speakers) { self.open(Page.speakers, 0); }
         else if (index == Options.server) { self.open(Page.server, 0); }
+        else if (index == Options.wifi) { self.open(Page.wifi, 0); }
+        else if (index == Options.bluetooth) { self.open(Page.bluetooth, 0); }
+        else if (index == Options.setup) { self.begin-setup(); }
     }
     function choose(index: int, value: int) {
         Options.chosen[index] = value;
@@ -238,23 +252,38 @@ export global Deck {
     in-out property <string> server;
     in-out property <string> user;
     in-out property <string> secret;
-    // 0 address, 1 user name, 2 password
+    // 0 address, 1 user name, 2 password, 3 Wi-Fi password
     in-out property <int> field;
     // 0 small letters, 1 one capital, 2 symbols
     in-out property <int> layer;
     out property <int> found-count: self.found.length;
-    // the text without its last letter; the program does this, the screens alone cannot
-    callback chop(string) -> string;
+    in-out property <string> wifi-word;
+    // how many letters stand behind the cursor
+    in-out property <int> tail;
+    // the program replaces these three: the screens alone can only add at the end
+    pure callback before(string, int) -> string;
+    before(text, tail) => { return text; }
+    pure callback insert(string, int, string) -> string;
+    insert(text, tail, new) => { return text + new; }
+    pure callback chop(string, int) -> string;
+    chop(text, tail) => { return ""; }
+    out property <string> text: self.page == Page.search ? self.query : self.field == 0 ? self.server : self.field == 1 ? self.user : self.field == 2 ? self.secret : self.wifi-word;
+    function put(text: string) {
+        if (self.page == Page.search) { self.query = text; self.search(text); }
+        else if (self.field == 0) { self.server = text; }
+        else if (self.field == 1) { self.user = text; }
+        else if (self.field == 2) { self.secret = text; }
+        else { self.wifi-word = text; }
+    }
+    public function edit-field(field: int) { self.field = field; self.tail = 0; }
+    public function move-cursor(steps: int) { self.idle = 0; self.tail = clamp(self.tail - steps, 0, self.text.character-count); }
     public pure function key(i: int) -> string { return self.layer == 2 ? self.symbols[i] : self.layer == 1 ? self.keys[i].to-uppercase() : self.keys[i]; }
-    pure function typed(text: string, key: int) -> string { return text + (key == 39 ? " " : key == 40 ? "." : self.key(key)); }
     public function type(key: int) {
         self.idle = 0;
         if (key == 36) { self.layer = self.layer == 1 ? 0 : 1; }
         else if (key == 38) { self.layer = self.layer == 2 ? 0 : 2; }
-        else if (self.page == Page.search) { self.query = key == 37 ? self.chop(self.query) : self.typed(self.query, key); self.search(self.query); }
-        else if (self.field == 0) { self.server = key == 37 ? self.chop(self.server) : self.typed(self.server, key); }
-        else if (self.field == 1) { self.user = key == 37 ? self.chop(self.user) : self.typed(self.user, key); }
-        else { self.secret = key == 37 ? self.chop(self.secret) : self.typed(self.secret, key); }
+        else if (key == 37) { self.put(self.chop(self.text, self.tail)); }
+        else { self.put(self.insert(self.text, self.tail, key == 39 ? " " : key == 40 ? "." : self.key(key))); }
         if (key < 36 && self.layer == 1) { self.layer = 0; }
     }
 
@@ -269,6 +298,58 @@ export global Deck {
         if (self.server == "" || self.user == "") { self.server-text = "Fill in the address and the user name"; self.field = self.server == "" ? 0 : 1; }
         else if (self.server-state == 0) { self.server-state = 1; self.server-text = "Signing in…"; self.sign-in(self.server, self.user, self.secret); }
     }
+
+    // --- Wi-Fi and Bluetooth; the program fills in what it finds
+    in property <[Network]> networks;
+    in property <[Device]> devices;
+    // the name of the network the phone is on
+    in property <string> wifi-name;
+    // the one that is being joined or connected
+    in-out property <string> busy;
+    in-out property <string> radio-text;
+    in-out property <string> wanted;
+    callback join(/* name */ string, /* password */ string);
+    callback use-device(/* address */ string);
+    callback forget-device(/* address */ string);
+    public function choose-network(n: Network) {
+        self.idle = 0;
+        if (self.busy != "" || n.joined) { }
+        else if (n.lock == 2) { self.radio-text = "This phone cannot join that kind of network"; }
+        else if (n.lock == 1 && !n.known) { self.wanted = n.name; self.wifi-word = ""; self.field = 3; self.radio-text = ""; self.open(Page.password, 0); }
+        else { self.busy = n.name; self.radio-text = ""; self.join(n.name, ""); }
+    }
+    public function send-password() {
+        self.idle = 0;
+        if (self.wifi-word.character-count < 8) { self.radio-text = "A Wi-Fi password has at least 8 letters"; }
+        else if (self.busy == "") { self.busy = self.wanted; self.radio-text = "Joining…"; self.join(self.wanted, self.wifi-word); }
+    }
+    // the program says how joining ended
+    public function joined(problem: string) {
+        self.busy = "";
+        self.radio-text = problem;
+        if (problem == "" && self.page == Page.password) { self.wifi-word = ""; self.back(); self.radio-text = ""; }
+    }
+    public function choose-device(d: Device) {
+        self.idle = 0;
+        if (self.busy == "") { self.busy = d.address; self.radio-text = ""; self.use-device(d.address); }
+    }
+
+    // --- the first start: one question on each page, and all of them can wait
+    in-out property <bool> setup;
+    in-out property <int> setup-step;
+    public function begin-setup() {
+        self.depth = 0;
+        self.left = 1;
+        self.setup-step = 0;
+        self.setup = true;
+        self.open(Page.welcome, 0);
+    }
+    public function setup-next() {
+        self.idle = 0;
+        if (self.setup-step < 6) { self.setup-step += 1; }
+        else { self.setup = false; self.depth = 0; self.left = 1; self.trail[1] = Page.home; }
+    }
+    public function setup-back() { self.idle = 0; self.setup-step = max(0, self.setup-step - 1); }
 
     // --- the wheel and its buttons
     public function turn(steps: int) {
@@ -327,7 +408,7 @@ export global Deck {
         else if (self.page == Page.artist) { self.play-from(self.artists[self.subject].songs, max(0, self.row - 1)); self.open(Page.now, 0); }
         else if (self.page == Page.search) { self.play-from(self.found, self.row); self.open(Page.now, 0); }
         else if (self.page == Page.speakers) {
-            self.output = self.row;
+            self.use-output(self.row);
         } else if (self.page == Page.clock) { self.back(); }
         else if (self.seeking) { self.finish-seek(); }
         else if (self.current >= 0) { self.seek-to = self.position; self.seeking = true; self.volume-shown = false; }
@@ -384,6 +465,8 @@ export global Deck {
         // first the lock screen, then in
         if (self.dark) { self.dark = false; }
         else if (self.page == Page.lock) { self.unlock(); }
+        // setup goes on until its end
+        else if (self.setup) { self.depth = 1; }
         else if (self.depth > 0) {
             self.seeking = false;
             if (self.page == Page.speakers && self.trail[self.depth - 1] == Page.quick) { self.back(); }
@@ -397,11 +480,12 @@ export global Deck {
     // from another app it goes by way of Music, so MENU leads to your list
     public function show-playing() {
         if (self.page == Page.quick) { self.back(); }
-        if (!self.wheel) { self.home(); }
+        if (!self.in-music) { self.home(); }
         if (self.current < 0) { self.open(Page.music, 0); } else { self.open(Page.now, 0); }
     }
     public function home-held() {
         if (self.page == Page.lock) { self.home(); }
+        else if (self.setup) { self.home(); }
         else { self.idle = 0; self.show-playing(); }
     }
     public function lock() { if (self.page != Page.lock) { self.seeking = false; self.idle = 0; self.open(Page.lock, 0); } }

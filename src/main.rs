@@ -1,7 +1,9 @@
 //! Turnmere: the music player's screens, its songs and its sound.
+mod bluetooth;
 mod jellyfin;
 mod library;
 mod server;
+mod wifi;
 
 use jellyfin::{Arrival, Server};
 use library::{Cover, Found, Library, Source, LARGE};
@@ -27,6 +29,9 @@ pub enum News {
     /// for the song with this number
     Tune(u64, Result<(Tune, Option<Arrival>), Failure>),
     Large(u64, Cover),
+    /// what is in reach, and why the last try failed
+    Devices(Vec<bluetooth::Device>, String),
+    Networks(Vec<wifi::Network>, String),
 }
 
 /// The sound card and the song on it. Opened at the first song, so the player also starts without sound.
@@ -106,6 +111,32 @@ impl Sound {
         }
         if playing && !self.short && self.jump.is_none() { sink.play() } else { sink.pause() }
     }
+}
+
+/// Tells ALSA where sound goes from now on: Bluetooth headphones, or the phone's speaker.
+fn route(headphones: Option<&str>) {
+    let text = headphones.map_or(String::new(), |a| format!("pcm.!default {{ type plug slave.pcm {{ type bluealsa device \"{a}\" profile \"a2dp\" }} }}\n"));
+    let file = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into())).join(".asoundrc");
+    if let Err(e) = fs::write(file, text) { eprintln!("cannot choose the speaker: {e}") }
+}
+
+/// Opens the sound card again after `route`, and goes on where the song was.
+fn reopen(app: &Turnmere, sound: &RefCell<Sound>) {
+    let deck = app.global::<Deck>();
+    let active = { let s = sound.borrow(); s.loaded || s.loading };
+    let at = deck.get_position();
+    sound.borrow_mut().clear();
+    sound.borrow_mut().out = None;
+    if active && deck.get_current() >= 0 {
+        deck.invoke_start(deck.get_current());
+        if at > 0 { sound.borrow_mut().jump = Some(at) }
+    }
+}
+
+/// The text before the last `tail` letters, and those letters.
+fn cut(text: &str, tail: i32) -> (&str, &str) {
+    let at = text.char_indices().rev().nth((tail.max(1) - 1) as usize).map_or(0, |(i, _)| i);
+    text.split_at(if tail <= 0 { text.len() } else { at })
 }
 
 /// Opens a song. This can take seconds, so it runs beside the screen.
@@ -237,7 +268,7 @@ fn save(app: &Turnmere, file: &Path, last: &mut String) {
     let options = app.global::<Options>();
     let mut text = {
         let deck = app.global::<Deck>();
-        format!("volume={}\nlight={}\nserver={}\nuser={}\n", deck.get_volume(), deck.get_light(), deck.get_server(), deck.get_user())
+        format!("volume={}\nlight={}\nserver={}\nuser={}\nsetup={}\n", deck.get_volume(), deck.get_light(), deck.get_server(), deck.get_user(), deck.get_setup() as i32)
     };
     for (setting, value) in options.get_settings().iter().zip(options.get_chosen().iter()) {
         // a sleep timer does not outlive the evening
@@ -254,7 +285,9 @@ fn save(app: &Turnmere, file: &Path, last: &mut String) {
 }
 
 fn restore(app: &Turnmere, file: &Path) {
-    let Ok(text) = fs::read_to_string(file) else { return };
+    // no settings yet: the first start
+    let Ok(text) = fs::read_to_string(file) else { app.global::<Deck>().invoke_begin_setup(); return };
+    if text.lines().any(|l| l == "setup=1") { app.global::<Deck>().invoke_begin_setup() }
     let options = app.global::<Options>();
     let (settings, chosen) = (options.get_settings(), options.get_chosen());
     for (name, value) in text.lines().filter_map(|l| l.split_once('=')) {
@@ -380,7 +413,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (app, shelf) = (app.as_weak(), shelf.clone());
         move |query| app.unwrap().global::<Deck>().set_found(ints(shelf.borrow().lib.search(&query)))
     });
-    deck.on_chop(|text| { let mut t = text.to_string(); t.pop(); t.into() });
+    deck.on_before(|text, tail| cut(&text, tail).0.into());
+    deck.on_insert(|text, tail, new| { let (a, b) = cut(&text, tail); format!("{a}{new}{b}").into() });
+    deck.on_chop(|text, tail| { let (a, b) = cut(&text, tail); let mut a = a.to_string(); a.pop(); (a + b).into() });
     deck.on_sign_in({
         let (app, ask) = (app.as_weak(), ask.clone());
         move |typed, name, password| {
@@ -404,6 +439,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let (app, state) = (app.unwrap(), radio(kind));
             if wifi { app.global::<Deck>().set_wifi(state) } else { app.global::<Deck>().set_bluetooth(state) }
+        }
+    });
+
+    // a computer's own Wi-Fi and Bluetooth are not the preview's business
+    let (air, air_asked) = std::sync::mpsc::channel();
+    let (blue, blue_asked) = std::sync::mpsc::channel();
+    if phone {
+        route(None);
+        wifi::run(air_asked, news.clone());
+        bluetooth::run(blue_asked, news.clone());
+    }
+    app.on_searching({
+        let (air, blue) = (air.clone(), blue.clone());
+        move |wifi, bluetooth| { let _ = (air.send(wifi::Ask::Search(wifi)), blue.send(bluetooth::Ask::Search(bluetooth))); }
+    });
+    deck.on_join({
+        let app = app.as_weak();
+        move |name, word| {
+            if word.is_empty() || wifi::fits(&word) { let _ = air.send(wifi::Ask::Join(name.into(), word.into())); }
+            else { app.unwrap().global::<Deck>().invoke_joined("A Wi-Fi password has 8 to 63 plain letters".into()) }
+        }
+    });
+    deck.on_use_device({ let blue = blue.clone(); move |address| { let _ = blue.send(bluetooth::Ask::Use(address.into())); } });
+    deck.on_forget_device(move |address| { let _ = blue.send(bluetooth::Ask::Forget(address.into())); });
+    // the headphones that can play now, in the order of the list of speakers
+    let ready = Rc::new(RefCell::new(Vec::<String>::new()));
+    deck.on_use_output({
+        let (app, sound, ready) = (app.as_weak(), sound.clone(), ready.clone());
+        move |index| {
+            let app = app.unwrap();
+            let deck = app.global::<Deck>();
+            if index == deck.get_output() { return }
+            deck.set_output(index);
+            route(ready.borrow().get((index - 1) as usize).map(String::as_str));
+            reopen(&app, &sound);
         }
     });
 
@@ -442,6 +512,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for news in receive.try_iter().take(40) {
                 let mut shelf = shelf.borrow_mut();
                 let mut changed = false;
+                // where sound goes from now on
+                let mut switch = None;
                 match news {
                     News::Files(files, covers) => {
                         for (key, cover) in covers { shelf.art.insert(key, cover.into()); }
@@ -468,6 +540,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         changed = !shelf.remote.is_empty();
                         shelf.remote.clear();
                     }
+                    News::Networks(all, problem) => {
+                        let joined = all.iter().find(|n| n.joined).map(|n| n.name.as_str()).unwrap_or("");
+                        deck.set_wifi_name(joined.into());
+                        if !problem.is_empty() || deck.get_busy() == joined { deck.invoke_joined(problem.into()) }
+                        deck.set_networks(ModelRc::new(VecModel::from(all.into_iter().map(|n| Network {
+                            name: n.name.into(), bars: n.bars, known: n.known, joined: n.joined, lock: match n.lock { wifi::Lock::Open => 0, wifi::Lock::Password => 1, wifi::Lock::Other => 2 },
+                        }).collect::<Vec<_>>())));
+                    }
+                    News::Devices(all, problem) => {
+                        deck.set_busy("".into());
+                        deck.set_radio_text(problem.into());
+                        let now: Vec<&bluetooth::Device> = all.iter().filter(|d| d.ready).collect();
+                        let speaker = deck.get_outputs().row_data(0).unwrap();
+                        let line = app.global::<Lines>().get_headphones();
+                        let used = ready.borrow().get((deck.get_output() - 1) as usize).cloned();
+                        // headphones that just connected are what you want to hear
+                        let new = now.iter().find(|d| !ready.borrow().contains(&d.address)).map(|d| d.address.clone());
+                        let want = new.or(used.clone().filter(|u| now.iter().any(|d| d.address == *u)));
+                        *ready.borrow_mut() = now.iter().map(|d| d.address.clone()).collect();
+                        deck.set_outputs(ModelRc::new(VecModel::from(std::iter::once(speaker)
+                            .chain(now.iter().map(|d| Output { name: d.name.as_str().into(), detail: "".into(), line: line.clone() })).collect::<Vec<_>>())));
+                        deck.set_output(want.as_ref().and_then(|w| now.iter().position(|d| d.address == *w)).map_or(0, |i| i as i32 + 1));
+                        if want != used {
+                            // without the headphones the music stops instead of sounding out loud
+                            if want.is_none() { deck.set_playing(false) }
+                            switch = Some(want);
+                        }
+                        deck.set_devices(ModelRc::new(VecModel::from(all.into_iter().map(|d| Device {
+                            name: d.name.into(), address: d.address.into(), paired: d.paired, connected: d.ready,
+                        }).collect::<Vec<_>>())));
+                    }
                     News::Trouble(text) => deck.set_server_text(text.into()),
                     News::Small(key, cover) => shelf.hang(&app, key, cover),
                     News::Large(number, cover) => if number == sound.borrow().number { deck.set_cover(Art::from(cover).image) },
@@ -484,6 +587,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 if changed && !shelf.show(&app) { sound.borrow_mut().clear(); deck.set_playing(false) }
+                // starting the song again needs the shelf
+                drop(shelf);
+                if let Some(to) = switch { route(to.as_deref()); reopen(&app, &sound) }
             }
             // real time, so a busy moment does not make the timers slow
             while counted < began.elapsed().as_secs() { counted += 1; deck.invoke_second() }
@@ -514,7 +620,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 deck.set_date_text(now.format("%A, %B %-d").to_string().into());
                 (apply.borrow_mut())();
             }
-            if ticks % 8 == 0 { deck.set_wifi(radio("wlan")); deck.set_bluetooth(radio("bluetooth")) }
+            if ticks % 8 == 0 { deck.set_wifi(radio("wlan")); deck.set_bluetooth(if deck.get_outputs().row_count() > 1 { 2 } else { radio("bluetooth") }) }
             if ticks % 40 == 0 {
                 if let Some(b) = &battery {
                     let read = |n: &str| fs::read_to_string(b.join(n)).unwrap_or_default().trim().to_string();
@@ -530,4 +636,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     app.run()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuts_at_the_cursor() {
+        assert_eq!(cut("añb", 0), ("añb", ""));
+        assert_eq!(cut("añb", 2), ("a", "ñb"));
+        assert_eq!(cut("añb", 3), ("", "añb"));
+        assert_eq!(cut("añb", 9), ("", "añb"));
+        assert_eq!(cut("", 1), ("", ""));
+    }
 }

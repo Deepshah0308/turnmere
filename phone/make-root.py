@@ -90,6 +90,8 @@ def main():
         (root / d).mkdir(exist_ok=True)
     (root / "etc/passwd").write_text("root:x:0:0:root:/tmp:/bin/sh\n")
     (root / "etc/group").write_text("root:x:0:\naudio:x:29:\nbluetooth:x:30:\n")
+    # the name other devices see
+    (root / "etc/bluetooth/main.conf").write_text("[General]\nName = Turnmere\n")
     # Bluetooth's programs talk over this bus. Only root runs here, and only root may use it
     (root / "etc/dbus-1/turnmere.conf").write_text("""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>

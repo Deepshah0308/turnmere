@@ -11,5 +11,7 @@ fi
 [ -f /run/keep-wifi.pid ] && kill "$(cat /run/keep-wifi.pid)" 2>/dev/null
 echo $$ > /run/keep-wifi.pid
 while sleep 3; do
+    # the player joined another network, where the old address is wrong
+    [ -f /run/wpa/renew ] && rm /run/wpa/renew && ip addr flush dev wlan0
     [ "$(cat /sys/class/net/wlan0/operstate)" = up ] && ! ip route | grep -q '^default.*wlan0' && udhcpc -i wlan0 -n -q -t 5 -s /run/keep-wifi.sh >/dev/null 2>&1
 done

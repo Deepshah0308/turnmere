@@ -9,12 +9,21 @@ out = pathlib.Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=True)
 tide, marigold, river, bus = (f'@image-url("{here}/art/{n}.svg")' for n in ("low-tide", "marigold", "glass-river", "night-bus-home"))
 
+NEAR = """Deck.wifi-name = "Home"; Deck.networks = [{ name: "Home", bars: 3, lock: 1, known: true, joined: true }, { name: "Harbour Cafe", bars: 2, lock: 1 },
+ { name: "Library", bars: 1, lock: 0 }, { name: "Office", bars: 3, lock: 2 }, { name: "A network with a really long name indeed", bars: 2, lock: 1, known: true }];"""
+TOUCH = "Options.chosen[Options.style] = 1; "
 # name: page, what it is about, anything else to set
 screens = {
     "home": ("home", 0, ""), "home-empty": ("home", 0, "Deck.current = -1;"),
     "lock": ("lock", 0, ""), "lock-empty": ("lock", 0, "Deck.current = -1;"),
     "center": ("quick", 0, "Deck.sleep-left = 900;"), "center-empty": ("quick", 0, "Deck.current = -1; Deck.wifi = 0; Deck.bluetooth = -1;"),
-    "settings": ("settings", 0, ""), "display": ("category", 1, ""), "music-settings": ("category", 2, ""), "system": ("category", 5, ""), "wheel": ("category", 6, ""),
+    "settings": ("settings", 0, ""), "display": ("category", 3, ""), "music-settings": ("category", 4, ""), "system": ("category", 7, ""), "wheel": ("category", 8, ""),
+    "wifi": ("wifi", 0, NEAR), "wifi-off": ("wifi", 0, "Deck.wifi = 0;"), "wifi-search": ("wifi", 0, ""),
+    "password": ("password", 0, 'Deck.wanted = "Harbour Cafe"; Deck.wifi-word = "abcdefgh"; Deck.field = 3; Deck.radio-text = "Could not join. Is the password right?";'),
+    "bluetooth": ("bluetooth", 0, 'Deck.devices = [{ name: "Studio headphones", address: "1", paired: true, connected: true }, { name: "Kitchen speaker", address: "2", paired: true }, { name: "A headset with a really long product name", address: "3" }]; Deck.busy = "3";'),
+    "bluetooth-search": ("bluetooth", 0, ""),
+    **{f"setup-{i}": ("welcome", 0, f"Deck.setup = true; Deck.setup-step = {i};" + (" Deck.wifi = 1;" if i == 2 else "")) for i in range(7)},
+    "setup-joined": ("welcome", 0, 'Deck.setup = true; Deck.setup-step = 2; Deck.wifi-name = "Harbour Cafe";'),
     "choice": ("choice", "Options.timeout", ""), "note": ("note", "Options.reset", ""), "about": ("note", 12, ""), "speakers": ("speakers", 0, ""),
     "server": ("server", 0, 'Deck.server = "music.example.org"; Deck.user = "ann"; Deck.secret = "abcdefgh"; Deck.field = 2;'),
     "server-wrong": ("server", 0, 'Deck.server = "https://a-very-long-address.example.org/jellyfin"; Deck.user = "ann"; Deck.layer = 2; Deck.server-text = "Wrong user name or password";'),
@@ -25,6 +34,9 @@ screens = {
     "albums": ("albums", 0, ""), "album": ("album", 0, ""), "artists": ("artists", 0, ""), "artist": ("artist", 0, ""),
     "search": ("search", 0, 'Deck.query = "tide"; Deck.found = [1, 0];'), "search-empty": ("search", 0, ""),
     "now": ("now", 0, ""), "now-long": ("now", 0, "Deck.current = 3;"), "now-empty": ("now", 0, "Deck.current = -1; Deck.playing = false; Deck.position = 0;"),
+    **{f"touch-{p}": (p, 0, TOUCH) for p in ("music", "songs", "albums", "album", "artists", "artist", "now")},
+    "touch-songs-empty": ("songs", 0, TOUCH + "Deck.songs = []; Deck.by-title = []; Deck.current = -1;"),
+    "touch-now-long": ("now", 0, TOUCH + "Deck.current = 3;"),
 }
 wheel = ("music", "songs", "albums", "album", "artists", "artist", "now", "search")
 songs = """
@@ -50,7 +62,7 @@ export component Shot inherits Turnmere {{ init => {{
  Deck.trail[{step}] = Page.{page}; Deck.subjects[{step}] = {subject}; Deck.rows[{step}] = {int(page in wheel)}; Deck.depth = {step}; {more}
 }} }}""")
     r = subprocess.run([here.parent / "tools/slint-viewer", "--edition", "1.19", "--screenshot", file.with_suffix(".png"), file],
-                       capture_output=True, text=True, timeout=60, env={**os.environ, "SLINT_SCALE_FACTOR": "1"})
+                       capture_output=True, text=True, timeout=60, env={"SLINT_SCALE_FACTOR": "1", **os.environ})
     assert file.with_suffix(".png").exists() and "\nerror" not in r.stderr, name + "\n" + r.stderr
     file.unlink()
 
@@ -64,7 +76,7 @@ def join(names, across, to):
     subprocess.run(command + ["-filter_complex", f"xstack=inputs={len(names)}:layout={places}:fill=0x8899aa", "-frames:v", "1", to], check=True)
 
 
-with ThreadPoolExecutor(2) as pool:
+with ThreadPoolExecutor(3) as pool:
     list(pool.map(draw, [(n, light) for n in screens for light in (0, 1)]))
 for light, theme in enumerate(("dark", "light")):
     join([f"{n}-{light}" for n in screens], 9, out / f"all-{theme}.png")
