@@ -1,0 +1,69 @@
+import "fonts/DMSans-Regular.ttf";
+import "fonts/DMSans-Bold.ttf";
+
+import { Deck, Page } from "store.slint";
+import { Options } from "options.slint";
+
+// Turnmere's colors, for the dark and the light theme
+export global Ink {
+    out property <bool> light: Options.chosen[Options.theme] == 1;
+    // the player, the lock screen and the charging clock stay dark in both themes
+    property <bool> lit: self.light && Deck.screen != Page.now && Deck.screen != Page.lock && Deck.screen != Page.clock;
+    out property <color> canvas: self.lit ? #f6f8fb : #10141c;
+    out property <color> body: self.light ? #d8dfe8 : #090c12;
+    out property <color> clock: #080c13;
+    out property <color> tile: self.lit ? #e2e8f0 : #202734;
+    out property <color> command: self.lit ? #cbd5e1 : #303948;
+    out property <color> primary: self.lit ? #101724 : #f6f8fc;
+    out property <color> secondary: self.lit ? #46536a : #b9c4d4;
+    out property <color> focus: self.lit ? #096557 : #80e4ce;
+    out property <color> focus-tile: self.lit ? #2b8072 : #abf1e0;
+    out property <color> focus-ink: self.lit ? #ffffff : #082621;
+    out property <color> wheel-ink: self.light ? #182436 : #f1f5fc;
+    out property <color> warning: self.lit ? #844100 : #ffd080;
+    out property <color> warm: #f6dde0;
+}
+
+export component Bold inherits Text { font-weight: 700; color: Ink.primary; overflow: elide; vertical-alignment: center; }
+export component Plain inherits Text { font-weight: 400; color: Ink.secondary; overflow: elide; vertical-alignment: center; }
+
+export global Lines {
+    out property <string> wifi: "M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 13 16 16M12 20h.2";
+    out property <string> bluetooth: "M5 6L15 14L10 19V1L15 6L5 14";
+    out property <string> sun: "M12 7a5 5 0 1 1-.01 0M12 1V3M12 21V23M1 12H3M21 12H23M4 4L5 5M19 19L20 20M4 20L5 19M19 5L20 4";
+    out property <string> sound: "M1 7H5L10 3V17L5 13H1ZM14 7Q17 10 14 13M17 4Q22 10 17 16";
+    out property <string> moon: "M16 13A7.5 7.5 0 1 1 8 3A6 6 0 0 0 16 13Z";
+    out property <string> repeat: "M3 9V7Q3 4 6 4H17M14 1L17 4L14 7M17 11V13Q17 16 14 16H3M6 13L3 16L6 19";
+}
+
+// Icons are drawn on a 20 point grid, the newer ones on 24
+export component Icon inherits Rectangle {
+    in property <string> line;
+    in property <string> solid;
+    in property <color> tint: Ink.primary;
+    in property <float> grid: 20;
+    in property <length> stroke: 1.8px;
+    width: 20px;
+    height: 20px;
+    Path { viewbox-width: root.grid; viewbox-height: root.grid; commands: root.line; stroke: root.tint; stroke-width: root.stroke; stroke-line-cap: round; stroke-line-join: round; }
+    if root.solid != "": Path { viewbox-width: 20; viewbox-height: 20; commands: root.solid; fill: root.tint; }
+}
+
+export component Header inherits Rectangle {
+    in property <string> title;
+    // the volume shows here on every page
+    property <string> shown: Deck.volume-shown ? "Volume " + Deck.volume + "%" : root.title;
+    property <bool> low: Deck.battery >= 0 && Deck.battery <= 20 && !Deck.charging;
+    y: 0;
+    height: 36px;
+    Bold { x: 14px; y: 0; height: 100%; text: Deck.time-text + (Deck.half-text == "" ? "" : " " + Deck.half-text); font-size: 13px; }
+    // from the right: battery, percentage, Wi-Fi, Bluetooth. A title needs the room of the percentage
+    percent := Bold { visible: root.shown == "" && Deck.battery >= 0; width: self.visible ? self.preferred-width : 0px; x: 277px - self.width; y: 0; height: 100%; text: Deck.battery + "%"; font-size: 12px; }
+    wifi := Icon { visible: Deck.wifi > 0; x: percent.x - (percent.visible ? 21px : 18px); y: 11px; width: 15px; height: 15px; grid: 24; stroke: 1.6px; line: Lines.wifi; tint: Deck.wifi == 2 ? Ink.primary : Ink.secondary; }
+    Icon { visible: Deck.bluetooth > 0 && root.shown == ""; x: wifi.visible ? wifi.x - 17px : wifi.x + 1px; y: 12px; width: 13px; height: 13px; stroke: 1.4px; line: Lines.bluetooth; tint: Deck.bluetooth == 2 ? Ink.primary : Ink.secondary; }
+    Bold { x: 76px; y: 0; width: 168px; height: 100%; text: root.shown; font-size: 15px; horizontal-alignment: center; }
+    Rectangle { x: 282px; y: 13px; width: 22px; height: 11px; border-radius: 3px; border-width: 1.5px; border-color: Ink.primary;
+        Rectangle { x: 3px; y: 3px; width: 16px * (Deck.battery < 0 ? 0 : Deck.battery / 100); height: 5px; border-radius: 1px; background: Deck.charging ? Ink.focus : root.low ? Ink.warning : Ink.primary; }
+    }
+    Rectangle { x: 305px; y: 16px; width: 1.6px; height: 5px; background: Ink.primary; }
+}

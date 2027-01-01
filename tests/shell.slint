@@ -1,0 +1,47 @@
+// Self-check of Home, Lock, Settings and timers: run.sh expects PASS
+import { Deck, Page } from "../ui/store.slint";
+import { Options } from "../ui/options.slint";
+import { Songs } from "songs.slint";
+export component Check inherits Window {
+    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h;
+    data := Songs { }
+    function tap(row: int) { Deck.rows[Deck.depth] = row; Deck.select(); }
+    init => {
+        data.load();
+        // play a song, Home, start a timer, Home: the song goes on, and Music and Clock keep their places
+        root.a = Deck.page == Page.home; tap(0); tap(1); Deck.turn(2); Deck.select(); Deck.menu-pressed(); Deck.position = 42;
+        Deck.home(); tap(1); tap(1); tap(1); root.a = root.a && Deck.page == Page.timer && Deck.timer-left == 300 && !Deck.wheel && Deck.playing && Deck.current == 2 && Deck.position == 42;
+        Deck.home(); tap(0); root.a = root.a && Deck.page == Page.songs && Deck.row == 2; Deck.home(); tap(1); root.a = root.a && Deck.page == Page.timer;
+        // holding Home shows the song, MENU leads to the list
+        Deck.home-held(); root.b = Deck.page == Page.now; Deck.menu-pressed(); root.b = root.b && Deck.page == Page.songs; Deck.home-held(); Deck.home-held(); root.b = root.b && Deck.page == Page.now; Deck.home();
+        // Settings, Display, Theme, Light; the wheel's settings sit under Music and on a touch page
+        tap(2); tap(1); tap(0); root.c = Deck.page == Page.choice && Deck.subject == Options.theme && !Deck.wheel; tap(1);
+        root.c = root.c && Options.chosen[Options.theme] == 1 && Deck.page == Page.category;
+        Deck.menu-pressed(); tap(2); tap(0); root.c = root.c && Deck.page == Page.category && Options.categories[Deck.subject].name == "Click wheel" && !Deck.wheel; Deck.menu-pressed(); Deck.menu-pressed();
+        // speakers opened from the control center are for touch and return; Home drops both
+        Deck.center(); root.d = Deck.page == Page.quick && !Deck.wheel; Deck.center(); root.d = root.d && Deck.page == Page.settings; Deck.center(); Deck.open(Page.speakers, 0); root.d = root.d && Deck.page == Page.speakers && !Deck.wheel; Deck.menu-pressed(); root.d = root.d && Deck.page == Page.quick; Deck.open(Page.speakers, 0); Deck.home(); tap(2); root.d = root.d && Deck.page == Page.settings;
+        // the dark screen wakes to Lock, then opens; a press is one step; Lock takes no wheel or menu
+        Deck.power(); root.e = Deck.dark && Deck.page == Page.lock; Deck.home-held(); root.e = root.e && !Deck.dark && Deck.page == Page.lock;
+        Deck.turn(3); Deck.select(); Deck.menu-pressed(); Deck.menu-held(); Deck.center(); Deck.play-pressed(); root.e = root.e && Deck.page == Page.lock && Deck.playing;
+        Deck.home(); root.e = root.e && Deck.page == Page.settings; Deck.power(); Deck.power(); root.e = root.e && !Deck.dark && Deck.page == Page.lock; Deck.home();
+        // it locks by itself after 45 seconds of rest, and not before
+        Deck.idle = 43; Deck.second(); root.f = !Deck.dark; Deck.second(); root.f = root.f && Deck.dark && Deck.page == Page.lock && Deck.playing; Deck.home(); Deck.home();
+        Deck.volume = 98; Deck.louder(1); root.f = root.f && Deck.volume == 100;
+        // reset asks first
+        Deck.open(Page.note, Options.reset); tap(0); root.g = Options.chosen[Options.theme] == 1; Deck.open(Page.note, Options.reset); tap(1); root.g = root.g && Options.chosen[Options.theme] == 0;
+        // a finished timer waits for a locked screen; the sleep timer pauses
+        Deck.timer-left = 1; Deck.lock(); Deck.second(); Deck.second(); root.h = Deck.page == Page.lock; Deck.home(); Deck.second(); root.h = root.h && Deck.page == Page.elapsed; tap(1); root.h = root.h && Deck.page == Page.timer && Deck.timer-left == 300;
+        Deck.sleep-left = 1; Deck.second(); root.h = root.h && !Deck.playing;
+        // a nearly empty battery stops the music and locks; the charging clock stays lit; long times have hours
+        Deck.play-from([0], 0); Deck.low(); root.h = root.h && !Deck.playing && Deck.dark && Deck.page == Page.lock; Deck.home(); Deck.home();
+        Deck.open(Page.clock, 0); Deck.charging = true; Deck.idle = 500; Deck.second(); root.h = root.h && !Deck.dark; Deck.charging = false; Deck.second(); root.h = root.h && Deck.dark;
+        root.h = root.h && Deck.time(59) == "0:59" && Deck.time(3599) == "59:59" && Deck.time(4125) == "1:08:45";
+        // Jellyfin: one tap from Settings; three fields; it asks for what is missing; the password does not stay
+        Deck.home(); Deck.home(); Deck.open(Page.settings, 0); tap(3); root.c = root.c && Deck.page == Page.server && Deck.field == 0; Deck.connect(); root.c = root.c && Deck.server-state == 0 && Deck.server-text != "";
+        Deck.type(20); Deck.field = 2; Deck.type(21); Deck.connect(); root.c = root.c && Deck.field == 1 && Deck.server == "a" && Deck.secret == "s"; Deck.type(22); Deck.connect(); root.c = root.c && Deck.server-state == 1 && Deck.user == "d";
+        Deck.menu-pressed(); tap(3); root.c = root.c && Deck.secret == "";
+        // the page below the control center stays drawn
+        Deck.center(); root.d = root.d && Deck.page == Page.quick && Deck.screen == Page.server; Deck.home(); root.d = root.d && Deck.screen == Page.home;
+        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h);
+    }
+}

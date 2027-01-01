@@ -1,0 +1,79 @@
+import { Ink } from "look.slint";
+
+// Turning gives steps, a press that hardly moves gives a button
+export component ClickWheel inherits Rectangle {
+    callback turned(int);
+    callback select();
+    callback select-held();
+    callback menu();
+    callback menu-held();
+    callback play();
+    callback next();
+    callback previous();
+    // one step each 24 degrees, 15 in a full turn
+    property <float> notch: 24;
+    property <float> last;
+    property <float> rest;
+    property <float> travel;
+    property <bool> from-hub;
+    property <bool> inside;
+    property <bool> used;
+    width: 268px;
+    height: 268px;
+
+    Image { source: Ink.light ? @image-url("art/wheel-light.svg") : @image-url("art/wheel.svg"); width: 100%; height: 100%; }
+    Rectangle { visible: touch.pressed && root.from-hub; width: 92px; height: 92px; border-radius: 46px; background: #80e4ce38; }
+    Text { y: 32px - self.height / 2; text: "MENU"; color: Ink.wheel-ink; font-size: 15px; font-weight: 700; }
+
+    touch := TouchArea {
+        property <length> dx: self.mouse-x - self.width / 2;
+        property <length> dy: self.mouse-y - self.height / 2;
+        property <length> reach: sqrt((self.dx / 1px) * (self.dx / 1px) + (self.dy / 1px) * (self.dy / 1px)) * 1px;
+        pure function heading() -> float { return atan2(self.dy / 1px, self.dx / 1px) / 1deg; }
+        // the four 52 point button boxes
+        pure function on(x: length, y: length) -> bool { return abs(self.dx - x) <= 26px && abs(self.dy - y) <= 26px; }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.from-hub = self.reach < 48px;
+                root.inside = root.from-hub;
+                root.used = false;
+                root.last = self.heading();
+                root.rest = 0;
+                root.travel = 0;
+            } else if (e.kind == PointerEventKind.up && !root.used) {
+                if (root.from-hub) { if (self.reach < 48px) { root.select(); } }
+                else if (root.travel < 6) {
+                    if (self.on(0px, -102px)) { root.menu(); }
+                    else if (self.on(0px, 102px)) { root.play(); }
+                    else if (self.on(-102px, 0px)) { root.previous(); }
+                    else if (self.on(102px, 0px)) { root.next(); }
+                }
+            }
+        }
+        moved => {
+            if (!root.from-hub && !root.used) {
+                // near the middle a tiny move is a big angle: wait until the finger is back on the ring
+                if (self.reach < 48px) { root.inside = true; }
+                else if (root.inside) { root.inside = false; root.last = self.heading(); }
+                else {
+                    // the short way round, also across the 180 degree seam
+                    root.rest += mod(self.heading() - root.last + 540, 360) - 180;
+                    root.travel += abs(mod(self.heading() - root.last + 540, 360) - 180);
+                    root.last = self.heading();
+                    if (abs(root.rest) >= root.notch) {
+                        root.turned(root.rest > 0 ? floor(root.rest / root.notch) : ceil(root.rest / root.notch));
+                        root.rest = root.rest > 0 ? mod(root.rest, root.notch) : -mod(-root.rest, root.notch);
+                    }
+                }
+            }
+        }
+    }
+    Timer {
+        interval: 550ms;
+        running: touch.pressed && !root.used && root.travel < 6;
+        triggered => {
+            if (root.from-hub) { if (touch.reach < 48px) { root.used = true; root.select-held(); } }
+            else if (touch.on(0px, -102px)) { root.used = true; root.menu-held(); }
+        }
+    }
+}

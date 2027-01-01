@@ -1,0 +1,22 @@
+[package]
+name = "turnmere"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "renderer-software", "backend-winit-x11", "backend-linuxkms-noseat"] }
+rodio = { version = "=0.21.1", features = ["symphonia-alac"] }
+lofty = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+# ring and not the default aws-lc, which needs cmake to build for the phone
+ureq = { version = "3.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[profile.release]
+strip = true
+lto = "thin"

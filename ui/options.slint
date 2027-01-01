@@ -1,0 +1,47 @@
+// Everything in Settings. An option shows up here only once it really works.
+// options: what you can choose; note: a text instead; neither: it opens another page, see open-setting in store.slint
+export struct Setting { name: string, options: [string], note: string }
+export struct Category { name: string, line: string, items: [int] }
+
+export global Options {
+    out property <[Setting]> settings: [
+        { name: "Choose speaker", options: [], note: "" },
+        { name: "Theme", options: ["Dark", "Light"], note: "" },
+        { name: "Brightness", options: [], note: "" },
+        { name: "Auto-lock", options: ["30 seconds", "45 seconds", "1 minute", "2 minutes"], note: "" },
+        { name: "Click wheel", options: [], note: "" },
+        { name: "Repeat", options: ["Off", "All", "One"], note: "" },
+        { name: "Sleep timer", options: ["Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes", "90 minutes"], note: "" },
+        { name: "Local media", options: [], note: "Songs copied to the music folder appear by themselves. MP3, FLAC, OGG, M4A and WAV. They stay until the phone restarts." },
+        { name: "Time format", options: ["24 hour", "12 hour"], note: "" },
+        { name: "Device status", options: [], note: "iPhone 5S with Orchard Linux. Everything runs from memory: a restart brings iOS back and clears the songs and settings." },
+        { name: "Hardware", options: [], note: "Works: screen, touch, buttons, speaker, Wi-Fi. Not finished: Bluetooth pairing. Not available: vibration, camera, Touch ID." },
+        { name: "Reset preferences", options: [], note: "Puts the settings back to how they came. Your music, the volume and the brightness stay." },
+        { name: "About", options: [], note: "Turnmere 0.1.0. Free software, GNU GPL 3. Made with Slint. Font: DM Sans, SIL Open Font License." },
+        { name: "Tap shortcuts", options: ["Off", "On"], note: "" },
+        { name: "Wheel guide", options: [], note: "Turn to move. Center selects. MENU goes back. Hold MENU for the control center. Home leaves Music." },
+        { name: "Jellyfin", options: [], note: "" },
+    ];
+    out property <[Category]> categories: [
+        { name: "Speaker", line: "M3 9H7L12 5V19L7 15H3ZM16 8Q20 12 16 16M19 5Q25 12 19 19", items: [0] },
+        { name: "Display", line: "M12 7a5 5 0 1 1-.01 0M12 1V3M12 21V23M1 12H3M21 12H23M4 4L5 5M19 19L20 20M4 20L5 19M19 5L20 4", items: [1, 2, 3] },
+        { name: "Music", line: "M9 17V5L20 2V14M9 9L20 6M9 17a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0M20 14a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0", items: [4, 5, 6, 7] },
+        { name: "Jellyfin", line: "M7 18a4.5 4.5 0 1 1 .6-9A5.5 5.5 0 0 1 18 10.5A3.8 3.8 0 1 1 18 18Z", items: [15] },
+        { name: "Clock & time", line: "M12 2a10 10 0 1 1-.01 0M12 7V12L16 14", items: [8] },
+        { name: "System", line: "M3 6H9M13 6H21M3 12H14M18 12H21M3 18H6M10 18H21M9 4H13V8H9ZM14 10H18V14H14ZM6 16H10V20H6Z", items: [9, 10, 11, 12] },
+        { name: "Click wheel", line: "M12 2a10 10 0 1 1-.01 0M12 9a3 3 0 1 1-.01 0", items: [13, 14] },
+    ];
+    in-out property <[int]> chosen: [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
+    public function restore() { self.chosen = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]; }
+    out property <int> theme: 1;
+    out property <int> tap: 13;
+    out property <int> repeat: 5;
+    out property <int> format: 8;
+    out property <int> sleep: 6;
+    out property <int> timeout: 3;
+    out property <int> level: 2;
+    out property <int> speakers: 0;
+    out property <int> wheel: 4;
+    out property <int> reset: 11;
+    out property <int> server: 15;
+}

@@ -1,0 +1,11 @@
+// Four albums of three songs, for the checks only
+import { Deck } from "../ui/store.slint";
+export component Songs {
+    public function load() {
+        Deck.albums = [{ name: "A", artist: "Ann", songs: [0, 1, 2] }, { name: "B", artist: "Bob", songs: [3, 4, 5] }, { name: "C", artist: "Cy", songs: [6, 7, 8] }, { name: "D", artist: "Di", songs: [9, 10, 11] }];
+        Deck.songs = [{ title: "a", album: 0, seconds: 100 }, { title: "b", album: 0, seconds: 100 }, { title: "c", album: 0, seconds: 100 }, { title: "d", album: 1, seconds: 100 }, { title: "e", album: 1, seconds: 100 }, { title: "f", album: 1, seconds: 100 },
+            { title: "g", album: 2, seconds: 100 }, { title: "h", album: 2, seconds: 100 }, { title: "i", album: 2, seconds: 100 }, { title: "j", album: 3, seconds: 100 }, { title: "k", album: 3, seconds: 100 }, { title: "l", album: 3, seconds: 100 }];
+        Deck.artists = [{ name: "Ann", songs: [0, 1, 2] }, { name: "Bob", songs: [3, 4, 5] }];
+        Deck.by-title = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    }
+}

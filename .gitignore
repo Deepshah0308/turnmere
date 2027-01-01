@@ -1,0 +1,15 @@
+# made by setup.sh and the builds
+/target
+/build
+/tools/rust
+/tools/lib
+/tools/slint-viewer
+*.log
+__pycache__
+# your own songs, settings and sign-in
+/music
+.turnmere*
+wpa.conf
+# local leftovers
+/backup
+/design

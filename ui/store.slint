@@ -1,0 +1,408 @@
+// Turnmere: what is playing, where you are, and what each button does.
+// The program around it (src/main.rs) fills in the songs, plays them and keeps the time.
+import { Options } from "options.slint";
+
+export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server }
+
+export struct Album {
+    name: string, artist: string, cover: image, songs: [int],
+    top: color, bottom: color, accent: color,
+}
+export struct Song { title: string, artist: string, album: int, seconds: int }
+export struct Artist { name: string, detail: string, cover: image, songs: [int] }
+// setting: which one a line with Page.choice changes
+export struct Entry { name: string, page: Page, setting: int, line: string, solid: string, tint: color }
+export struct Output { name: string, detail: string, line: string }
+
+export global Deck {
+    // --- filled in by the program
+    in property <[Album]> albums;
+    in property <[Song]> songs;
+    in property <[Artist]> artists;
+    in property <[int]> by-title;
+    in property <[int]> found;
+    in property <string> time-text: "10:24";
+    // AM or PM, or nothing with the 24 hour clock
+    in property <string> half-text;
+    in property <string> date-text: "Friday, January 1";
+    // 0 to 100, or -1 when unknown
+    in property <int> battery: -1;
+    in property <bool> charging;
+    // -1: not there, 0: off, 1: on, 2: connected
+    in property <int> wifi: -1;
+    in property <int> bluetooth: -1;
+    callback radio(/* Wi-Fi, not Bluetooth */ bool, /* on */ bool);
+    // the screen's light, 5 to 100
+    in-out property <int> light: 85;
+    callback start(int);
+    callback hold(bool);
+    callback jump(int);
+    // the song is still arriving from the server
+    in property <bool> loading;
+    // the picture of the song that plays, larger than the ones in the lists
+    in property <image> cover: self.album.cover;
+    callback search(string);
+
+    out property <[Entry]> menu: [
+        { name: "Now playing", page: Page.now, line: "M2 8V12M6 4V16M10 1V19M14 6V14M18 8V12" },
+        { name: "Songs", page: Page.songs, line: "M7 15V5L18 2V12M7 9L18 6", solid: "M1.5 15a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12.5 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" },
+        { name: "Albums", page: Page.albums, line: "M3 3H17Q19 3 19 5V17Q19 19 17 19H3Q1 19 1 17V5Q1 3 3 3M5.4 11a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0", solid: "M8.5 11a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0" },
+        { name: "Search", page: Page.search, line: "M14 14L19 19M3 8.5a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0" },
+        { name: "Artists", page: Page.artists, line: "M2 18Q2 12 10 12Q18 12 18 18M6 5.5a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" },
+        { name: "Choose speaker", page: Page.speakers, line: "M1 7H5L10 3V17L5 13H1ZM14 7Q17 10 14 13M17 4Q22 10 17 16" },
+        { name: "Sleep timer", page: Page.choice, setting: Options.sleep, line: "M16 13A7.5 7.5 0 1 1 8 3A6 6 0 0 0 16 13Z" },
+    ];
+    out property <[Entry]> apps: [
+        { name: "Music", page: Page.music, tint: #80e4ce, line: "M9 17V5L20 2V14M9 9L20 6M9 17a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0M20 14a3.5 3 0 1 1-7 0a3.5 3 0 1 1 7 0" },
+        { name: "Clock", page: Page.clocks, tint: #ffd080, line: "M12 2a10 10 0 1 1-.01 0M12 7V12L16 14" },
+        { name: "Settings", page: Page.settings, tint: #c5d2e3, line: "M3 6H9M13 6H21M3 12H14M18 12H21M3 18H6M10 18H21M9 4H13V8H9ZM14 10H18V14H14ZM6 16H10V20H6Z" },
+    ];
+    out property <[Entry]> clock-menu: [
+        { name: "Charging clock", page: Page.clock },
+        { name: "Timer", page: Page.minutes },
+        { name: "Stopwatch", page: Page.stopwatch },
+    ];
+    out property <[int]> minutes: [1, 5, 10, 15, 30, 60];
+    out property <[Output]> outputs: [
+        { name: "This phone", detail: "Built-in speaker", line: "M3 17V4Q3 2 5 2H15Q17 2 17 4V17Q17 19 15 19H5Q3 19 3 17ZM8 16H12" },
+    ];
+    // rows of 10, 10, 9 and 7, then shift, delete, symbols, space and the point
+    out property <[string]> keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "a", "s", "d", "f", "g", "h", "j", "k", "l", "z", "x", "c", "v", "b", "n", "m"];
+    out property <[string]> symbols: ["!", "\"", "#", "$", "%", "&", "'", "(", ")", "*", "+", ",", "-", "/", ":", ";", "<", "=", ">", "?", "@", "[", "\\", "]", "^", "_", "`", "{", "|", "}", "~", "€", "£", "§", "ß", "°"];
+
+    // --- playing
+    in-out property <int> current: -1;
+    in-out property <[int]> queue;
+    in-out property <int> at;
+    in-out property <bool> playing;
+    in-out property <int> position;
+    in-out property <int> volume: 40;
+    in-out property <int> output;
+    in-out property <bool> seeking;
+    in-out property <int> seek-to;
+    in-out property <bool> volume-shown;
+    out property <Song> song: self.current >= 0 ? self.songs[self.current] : { title: "Nothing playing", seconds: 1 };
+    out property <Album> album: self.current >= 0 ? self.albums[self.song.album] : { top: #202734, bottom: #10141c, accent: #80e4ce };
+    out property <int> shown-position: self.seeking ? self.seek-to : self.position;
+
+    public function play-from(queue: [int], at: int) { self.queue = queue; self.at = at; self.begin(); }
+    // why a song would not play
+    in-out property <string> problem;
+    function begin() {
+        self.problem = "";
+        self.current = self.queue[self.at];
+        self.position = 0;
+        self.playing = true;
+        self.seeking = false;
+        self.start(self.current);
+    }
+    function move-to(seconds: int) { self.position = seconds; self.jump(seconds); }
+    public function toggle() {
+        if (self.current >= 0) { self.playing = !self.playing; self.hold(self.playing); }
+        else if (self.songs.length > 0) { self.play-from(self.by-title, 0); }
+    }
+    public function next() {
+        if (self.at < self.queue.length - 1) { self.at += 1; self.begin(); }
+        else if (Options.chosen[Options.repeat] == 1 && self.queue.length > 0) { self.at = 0; self.begin(); }
+    }
+    public function previous() {
+        if (self.position > 3 || self.at == 0) { self.move-to(0); } else { self.at -= 1; self.begin(); }
+    }
+    // the song played to its end
+    public function ended() {
+        if (Options.chosen[Options.repeat] == 2) { self.begin(); }
+        else if (self.at < self.queue.length - 1 || Options.chosen[Options.repeat] == 1) { self.next(); }
+        else { self.playing = false; self.position = 0; }
+    }
+    public function finish-seek() { self.seeking = false; self.move-to(self.seek-to); }
+    public pure function time(s: int) -> string { return (s >= 3600 ? floor(s / 3600) + ":" + (mod(floor(s / 60), 60) < 10 ? "0" : "") + mod(floor(s / 60), 60) : floor(s / 60)) + ":" + (mod(s, 60) < 10 ? "0" : "") + mod(s, 60); }
+
+    // --- timers
+    // the program calls second() once for each second that really passed
+    in-out property <int> sleep-left;
+    in-out property <int> timer-left;
+    in-out property <int> timer-length;
+    in-out property <bool> timer-on;
+    in-out property <bool> timer-due;
+    in-out property <int> watch-time;
+    in-out property <bool> watch-on;
+    // seconds since you last touched anything
+    in-out property <int> idle;
+    public function second() {
+        self.idle += 1;
+        // the charging clock is there to be looked at
+        if (!self.dark && !(self.page == Page.clock && self.charging) && self.idle >= (Options.chosen[Options.timeout] == 0 ? 30 : Options.chosen[Options.timeout] == 1 ? 45 : Options.chosen[Options.timeout] == 2 ? 60 : 120)) {
+            if (self.page != Page.lock) { self.lock(); }
+            self.dark = true;
+        }
+        if (self.sleep-left > 0) {
+            self.sleep-left -= 1;
+            if (self.sleep-left == 0) { if (self.playing) { self.toggle(); } Options.chosen[Options.sleep] = 0; }
+        }
+        if (self.watch-on) { self.watch-time += 1; }
+        if (self.timer-on) {
+            self.timer-left -= 1;
+            if (self.timer-left <= 0) { self.timer-on = false; self.timer-due = true; }
+        }
+        // a locked screen shows it after waking
+        if (self.timer-due && self.page != Page.lock) { self.timer-due = false; self.open(Page.elapsed, 0); }
+    }
+    // the battery is nearly empty: what still plays stops, and the screen goes dark
+    public function low() {
+        if (self.playing) { self.toggle(); }
+        if (self.page != Page.lock) { self.lock(); }
+        self.dark = true;
+    }
+    function start-timer(seconds: int) { self.timer-length = seconds; self.timer-left = seconds; self.timer-on = true; }
+
+    // --- where you are: each step in keeps its own page, highlighted row and subject, so going back restores them
+    // step 0 is Home, 1 to 11 the other apps, 12 to 23 Music, which so keeps its place while you use another app
+    in-out property <[Page]> trail: [Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.home, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music, Page.music];
+    in-out property <[int]> rows: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // which album, category or setting the page is about
+    in-out property <[int]> subjects: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    in-out property <int> depth: 0;
+    // how deep you were before Home
+    in-out property <int> left: 1;
+    in-out property <int> music-left: 12;
+    in-out property <string> notice;
+    out property <int> subject: self.subjects[self.seen];
+    // the click wheel is for browsing and playing music, everything else is for the finger
+    out property <bool> wheel: self.page != Page.quick && self.wheel-seen;
+    out property <bool> wheel-seen: self.screen == Page.music || self.screen == Page.songs || self.screen == Page.albums || self.screen == Page.album || self.screen == Page.artists ||
+        self.screen == Page.artist || self.screen == Page.now;
+    // some pages wait for an answer first
+    out property <bool> pulls: self.page != Page.quick && self.page != Page.lock && self.page != Page.note && self.page != Page.choice && self.page != Page.elapsed;
+    out property <bool> taps: Options.chosen[Options.tap] == 1;
+    out property <Page> page: self.trail[self.depth];
+    // the control center slides over a page, which stays visible below it
+    property <int> seen: self.page == Page.quick ? self.depth - 1 : self.depth;
+    out property <Page> screen: self.trail[self.seen];
+    out property <int> row: self.rows[self.seen];
+    out property <int> count:
+        self.page == Page.home ? self.apps.length : self.page == Page.settings ? Options.categories.length - 1 : self.page == Page.category ? Options.categories[self.subject].items.length :
+        self.page == Page.choice ? Options.settings[self.subject].options.length : self.page == Page.note ? (self.subject == Options.reset ? 2 : 1) :
+        self.page == Page.clocks ? self.clock-menu.length : self.page == Page.minutes ? self.minutes.length :
+        self.page == Page.timer || self.page == Page.stopwatch || self.page == Page.elapsed || self.page == Page.server ? 2 :
+        self.page == Page.music ? self.menu.length : self.page == Page.songs ? self.songs.length :
+        self.page == Page.albums ? self.albums.length : self.page == Page.artists ? self.artists.length :
+        self.page == Page.album ? self.albums[self.subject].songs.length + 1 : self.page == Page.artist ? self.artists[self.subject].songs.length + 1 :
+        self.page == Page.search ? self.found-count : self.page == Page.speakers ? self.outputs.length : 0;
+
+    public function open(page: Page, subject: int) {
+        self.seeking = false;
+        self.notice = "";
+        self.layer = 0;
+        if (page == Page.server) { self.secret = ""; self.field = self.server == "" ? 0 : self.user == "" ? 1 : 2; if (self.server-state == 0) { self.server-text = ""; } }
+        if (self.depth == 0 && (page == Page.music || page == Page.now)) { self.depth = self.music-left; }
+        if (page == Page.music || (page == Page.now && self.page == Page.now)) { return; }
+        // opening Now Playing or the speakers again goes back to them instead of piling up
+        if (self.depth > 0 && self.trail[self.depth - 1] == page && self.subjects[self.depth - 1] == subject) { self.depth -= 1; }
+        else {
+            // very deep: start again from the top rather than ignore the press
+            if (self.depth == 11 || self.depth == 23) { self.depth = self.depth == 11 ? 0 : 12; }
+            self.trail[self.depth + 1] = page;
+            self.subjects[self.depth + 1] = subject;
+            self.rows[self.depth + 1] = page == Page.speakers ? self.output : page == Page.choice ? Options.chosen[subject] : page == Page.minutes ? 1 : 0;
+            self.depth += 1;
+        }
+    }
+    public function back() {
+        self.notice = "";
+        if (self.depth == 1) { self.left = 1; }
+        if (self.depth == 12) { self.music-left = 12; }
+        self.depth = self.depth == 12 ? 0 : max(0, self.depth - 1);
+    }
+    function open-entry(entry: Entry) {
+        if (entry.page == Page.now) { self.show-playing(); }
+        else if (entry.page == Page.lock) { self.back(); self.open(Page.lock, 0); }
+        else if (entry.page == Page.minutes && self.timer-left > 0) { self.open(Page.timer, 0); }
+        else { self.open(entry.page, entry.page == Page.choice ? entry.setting : 0); }
+    }
+    function open-setting(index: int) {
+        if (Options.settings[index].options.length > 0) { self.open(Page.choice, index); }
+        else if (Options.settings[index].note != "") { self.open(Page.note, index); }
+        else if (index == Options.wheel) { self.open(Page.category, Options.categories.length - 1); }
+        else if (index == Options.level) { self.open(Page.quick, 0); }
+        else if (index == Options.speakers) { self.open(Page.speakers, 0); }
+        else if (index == Options.server) { self.open(Page.server, 0); }
+    }
+    function choose(index: int, value: int) {
+        Options.chosen[index] = value;
+        if (index == Options.sleep) { self.sleep-left = (value == 5 ? 90 : value * 15) * 60; }
+        self.back();
+    }
+
+    // --- typing: in Search, and in the three fields of the Jellyfin page
+    in-out property <string> query;
+    in-out property <string> server;
+    in-out property <string> user;
+    in-out property <string> secret;
+    // 0 address, 1 user name, 2 password
+    in-out property <int> field;
+    // 0 small letters, 1 one capital, 2 symbols
+    in-out property <int> layer;
+    out property <int> found-count: self.found.length;
+    // the text without its last letter; the program does this, the screens alone cannot
+    callback chop(string) -> string;
+    public pure function key(i: int) -> string { return self.layer == 2 ? self.symbols[i] : self.layer == 1 ? self.keys[i].to-uppercase() : self.keys[i]; }
+    pure function typed(text: string, key: int) -> string { return text + (key == 39 ? " " : key == 40 ? "." : self.key(key)); }
+    public function type(key: int) {
+        self.idle = 0;
+        if (key == 36) { self.layer = self.layer == 1 ? 0 : 1; }
+        else if (key == 38) { self.layer = self.layer == 2 ? 0 : 2; }
+        else if (self.page == Page.search) { self.query = key == 37 ? self.chop(self.query) : self.typed(self.query, key); self.search(self.query); }
+        else if (self.field == 0) { self.server = key == 37 ? self.chop(self.server) : self.typed(self.server, key); }
+        else if (self.field == 1) { self.user = key == 37 ? self.chop(self.user) : self.typed(self.user, key); }
+        else { self.secret = key == 37 ? self.chop(self.secret) : self.typed(self.secret, key); }
+        if (key < 36 && self.layer == 1) { self.layer = 0; }
+    }
+
+    // --- Jellyfin
+    // 0 signed out, 1 busy, 2 signed in
+    in-out property <int> server-state;
+    in-out property <string> server-text;
+    callback sign-in(/* address */ string, /* user */ string, /* password */ string);
+    callback sign-out();
+    public function connect() {
+        self.idle = 0;
+        if (self.server == "" || self.user == "") { self.server-text = "Fill in the address and the user name"; self.field = self.server == "" ? 0 : 1; }
+        else if (self.server-state == 0) { self.server-state = 1; self.server-text = "Signing in…"; self.sign-in(self.server, self.user, self.secret); }
+    }
+
+    // --- the wheel and its buttons
+    public function turn(steps: int) {
+        self.idle = 0;
+        if (self.page == Page.lock) { }
+        else if (self.page == Page.now) {
+            if (self.seeking) {
+                self.seek-to = clamp(self.seek-to + steps * 5, 0, self.song.seconds - 1);
+            } else {
+                self.volume = clamp(self.volume + steps * 2, 0, 100);
+                self.volume-shown = true;
+            }
+        } else if (self.page != Page.clock) {
+            self.rows[self.depth] = clamp(self.row + steps, 0, self.count - 1);
+        }
+    }
+    public function select() {
+        if (self.page != Page.lock) { self.idle = 0; self.choose-row(); }
+    }
+    function choose-row() {
+        self.notice = "";
+        // nothing in the list, nothing to open
+        if (self.count == 0 && (self.page == Page.songs || self.page == Page.albums || self.page == Page.artists || self.page == Page.search)) { return; }
+        if (self.page == Page.home) {
+            // an app that is still open comes back where you left it
+            if (self.trail[1] == self.apps[self.row].page) { self.depth = self.left; }
+            else { self.open-entry(self.apps[self.row]); }
+        } else if (self.page == Page.clocks) { self.open-entry(self.clock-menu[self.row]); }
+        else if (self.page == Page.settings) {
+            // a group of one opens it at once
+            if (Options.categories[self.row].items.length == 1) { self.open-setting(Options.categories[self.row].items[0]); } else { self.open(Page.category, self.row); }
+        } else if (self.page == Page.server) { if (self.row == 1) { self.sign-out(); } self.back(); }
+        else if (self.page == Page.category) { self.open-setting(Options.categories[self.subject].items[self.row]); }
+        else if (self.page == Page.choice) { self.choose(self.subject, self.row); }
+        else if (self.page == Page.note) {
+            if (self.row == 1) { Options.restore(); self.sleep-left = 0; }
+            self.back();
+        } else if (self.page == Page.minutes) {
+            self.start-timer(self.minutes[self.row] * 60);
+            self.trail[self.depth] = Page.timer;
+            self.rows[self.depth] = 0;
+        } else if (self.page == Page.timer) {
+            if (self.row == 0) { self.timer-on = !self.timer-on; } else { self.timer-on = false; self.timer-left = 0; self.back(); }
+        } else if (self.page == Page.stopwatch) {
+            if (self.row == 0) { self.watch-on = !self.watch-on; }
+            else if (self.watch-on) { self.notice = "Pause it first"; }
+            else { self.watch-time = 0; }
+        } else if (self.page == Page.elapsed) {
+            if (self.row == 1) { self.start-timer(self.timer-length); self.back(); if (self.page != Page.timer) { self.open(Page.timer, 0); } }
+            else { self.back(); if (self.page == Page.timer) { self.back(); } }
+        } else if (self.page == Page.music) { self.open-entry(self.menu[self.row]);
+        } else if (self.page == Page.songs) { self.play-from(self.by-title, self.row); self.open(Page.now, 0); }
+        else if (self.page == Page.albums) { self.open(Page.album, self.row); }
+        else if (self.page == Page.artists) { self.open(Page.artist, self.row); }
+        else if (self.page == Page.album) { self.play-from(self.albums[self.subject].songs, max(0, self.row - 1)); self.open(Page.now, 0); }
+        else if (self.page == Page.artist) { self.play-from(self.artists[self.subject].songs, max(0, self.row - 1)); self.open(Page.now, 0); }
+        else if (self.page == Page.search) { self.play-from(self.found, self.row); self.open(Page.now, 0); }
+        else if (self.page == Page.speakers) {
+            self.output = self.row;
+        } else if (self.page == Page.clock) { self.back(); }
+        else if (self.seeking) { self.finish-seek(); }
+        else if (self.current >= 0) { self.seek-to = self.position; self.seeking = true; self.volume-shown = false; }
+    }
+    public function select-held() {
+        if (self.page == Page.now && !self.seeking) { self.idle = 0; self.open(Page.speakers, 0); }
+    }
+    public function menu-pressed() {
+        if (self.page != Page.lock) {
+            self.idle = 0;
+            if (self.seeking) { self.seeking = false; } else { self.back(); }
+        }
+    }
+    // the control center, from the top of the screen
+    public function center() {
+        if (self.page == Page.quick) { self.back(); }
+        else if (self.pulls) { self.idle = 0; self.open(Page.quick, 0); }
+    }
+    // the same by holding MENU; while typing it does nothing, while changing a value it cancels
+    public function menu-held() {
+        if (self.page != Page.lock && self.page != Page.note) {
+            self.idle = 0;
+            if (self.seeking) { self.seeking = false; }
+            else if (self.page == Page.quick || self.page == Page.choice) { self.back(); }
+            else { self.open(Page.quick, 0); }
+        }
+    }
+    public function play-pressed() {
+        if (self.page != Page.lock) {
+            self.idle = 0;
+            self.toggle();
+            if (self.page == Page.clock) { self.back(); if (self.page != Page.now) { self.open(Page.now, 0); } }
+        }
+    }
+    public function skip(forward: bool) {
+        if (self.page != Page.lock) { self.idle = 0; self.seeking = false; if (forward) { self.next(); } else { self.previous(); } }
+    }
+
+    // --- the phone's own buttons
+    // the screen is off, and locked
+    in-out property <bool> dark;
+    public function unlock() { self.idle = 0; if (self.page == Page.lock) { self.back(); } }
+    public function power() {
+        self.idle = 0;
+        if (self.dark) { self.dark = false; } else { if (self.page != Page.lock) { self.lock(); } self.dark = true; }
+    }
+    public function louder(steps: int) {
+        self.idle = 0;
+        self.volume = clamp(self.volume + steps * 5, 0, 100);
+        self.volume-shown = true;
+    }
+    public function home() {
+        self.idle = 0;
+        // first the lock screen, then in
+        if (self.dark) { self.dark = false; }
+        else if (self.page == Page.lock) { self.unlock(); }
+        else if (self.depth > 0) {
+            self.seeking = false;
+            if (self.page == Page.speakers && self.trail[self.depth - 1] == Page.quick) { self.back(); }
+            // open questions and quick settings are dropped, not kept waiting
+            if (self.page == Page.quick || self.page == Page.note || self.page == Page.choice || self.page == Page.elapsed) { self.back(); }
+            self.notice = "";
+            if (self.depth >= 12) { self.music-left = self.depth; } else { self.left = max(1, self.depth); }
+            self.depth = 0;
+        }
+    }
+    // from another app it goes by way of Music, so MENU leads to your list
+    public function show-playing() {
+        if (self.page == Page.quick) { self.back(); }
+        if (!self.wheel) { self.home(); }
+        if (self.current < 0) { self.open(Page.music, 0); } else { self.open(Page.now, 0); }
+    }
+    public function home-held() {
+        if (self.page == Page.lock) { self.home(); }
+        else { self.idle = 0; self.show-playing(); }
+    }
+    public function lock() { if (self.page != Page.lock) { self.seeking = false; self.idle = 0; self.open(Page.lock, 0); } }
+}

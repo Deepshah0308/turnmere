@@ -1,0 +1,37 @@
+// Self-check of the Music rules: run.sh expects PASS
+import { Deck, Page } from "../ui/store.slint";
+import { Options } from "../ui/options.slint";
+import { Songs } from "songs.slint";
+export component Check inherits Window {
+    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h;
+    data := Songs { }
+    init => {
+        // nothing loaded: playing and holding Home are harmless
+        Deck.toggle(); Deck.next(); Deck.open(Page.songs, 0); Deck.select(); Deck.home(); Deck.home-held(); Deck.menu-pressed(); Deck.home-held(); root.h = Deck.page == Page.music && !Deck.playing && Deck.current == -1; Deck.home();
+        data.load();
+        // Music, Albums, second row, Play album; MENU twice restores the row
+        Deck.select(); Deck.turn(2); Deck.select(); Deck.turn(1); Deck.select(); Deck.select();
+        root.a = Deck.page == Page.now && Deck.current == 3 && Deck.playing && Deck.wheel;
+        Deck.menu-pressed(); Deck.menu-pressed();
+        root.b = Deck.page == Page.albums && Deck.row == 1;
+        // lists stop at the ends; MENU at the top of Music leads Home
+        Deck.turn(99); root.c = Deck.row == 3; Deck.turn(-99); root.c = root.c && Deck.row == 0;
+        Deck.menu-pressed(); Deck.menu-pressed(); root.c = root.c && Deck.page == Page.home && !Deck.wheel;
+        // search: touch, no wheel; one capital after shift, symbols, a result plays
+        Deck.home-held(); Deck.open(Page.search, 0); Deck.type(21); Deck.type(39); Deck.type(1); root.d = Deck.query == "s 2" && !Deck.wheel;
+        Deck.select(); root.d = root.d && Deck.page == Page.search;
+        Deck.type(36); Deck.type(20); Deck.type(20); Deck.type(38); Deck.type(20); Deck.type(38); Deck.type(40); root.d = root.d && Deck.query == "s 2Aa@.";
+        Deck.found = [4, 7]; Deck.rows[Deck.depth] = 1; Deck.select(); root.d = root.d && Deck.current == 7 && Deck.page == Page.now;
+        // seeking: MENU cancels, Center saves
+        Deck.position = 0; Deck.select(); Deck.turn(4); Deck.menu-pressed();
+        root.e = Deck.position == 0 && Deck.page == Page.now; Deck.select(); Deck.turn(4); Deck.select(); root.e = root.e && Deck.position == 20;
+        // next at the end of a list stays; the last song ends and stops; repeat all and repeat one
+        Deck.play-from([0, 1], 1); Deck.next(); root.f = Deck.current == 1; Deck.ended(); root.f = root.f && !Deck.playing && Deck.current == 1;
+        Options.chosen[Options.repeat] = 1; Deck.play-from([0, 1], 1); Deck.ended(); root.f = root.f && Deck.current == 0 && Deck.playing;
+        Options.chosen[Options.repeat] = 2; Deck.position = 99; Deck.ended(); root.f = root.f && Deck.current == 0 && Deck.position == 0; Options.chosen[Options.repeat] = 0;
+        // very deep: pages never run out
+        root.g = true; Deck.open(Page.albums, 0); Deck.open(Page.album, 1); Deck.open(Page.albums, 1); Deck.open(Page.album, 2); Deck.open(Page.albums, 2); Deck.open(Page.album, 3); Deck.open(Page.albums, 3); Deck.open(Page.album, 0);
+        Deck.open(Page.artist, 0); Deck.open(Page.artist, 1); Deck.open(Page.artists, 1); Deck.open(Page.songs, 1); root.g = Deck.page == Page.songs && Deck.depth >= 12; Deck.home(); root.g = root.g && Deck.page == Page.home;
+        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h);
+    }
+}
