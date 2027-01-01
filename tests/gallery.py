@@ -36,6 +36,7 @@ screens = {
     "now": ("now", 0, ""), "now-long": ("now", 0, "Deck.current = 3;"), "now-empty": ("now", 0, "Deck.current = -1; Deck.playing = false; Deck.position = 0;"),
     **{f"touch-{p}": (p, 0, TOUCH) for p in ("music", "songs", "albums", "album", "artists", "artist", "now")},
     "touch-songs-empty": ("songs", 0, TOUCH + "Deck.songs = []; Deck.by-title = []; Deck.current = -1;"),
+    "touch-now-ears": ("now", 0, TOUCH + 'Deck.outputs = [{ name: "This phone" }, { name: "Studio headphones" }]; Deck.output = 1; Deck.volume = 70;'),
     "touch-now-long": ("now", 0, TOUCH + "Deck.current = 3;"),
 }
 wheel = ("music", "songs", "albums", "album", "artists", "artist", "now", "search")

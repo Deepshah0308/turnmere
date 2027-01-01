@@ -51,6 +51,9 @@ struct Sound {
     fresh: bool,
     /// how much had come in, and when that last changed
     seen: (usize, Option<Instant>),
+    /// headphones have their own volume: what suits the small speaker is far too loud in an ear
+    ears: bool,
+    other: Option<i32>,
 }
 
 impl Sound {
@@ -67,7 +70,8 @@ impl Sound {
     fn play(&mut self, tune: Tune, arrival: Option<Arrival>, volume: i32) -> Result<(), Failure> {
         self.loading = false;
         if self.out.is_none() {
-            let mut stream = OutputStreamBuilder::open_default_stream()?;
+            // not open_default_stream: without the headphones it would take the speaker, out loud
+            let mut stream = OutputStreamBuilder::from_default_device()?.open_stream_or_fallback()?;
             stream.log_on_drop(false);
             let sink = Sink::connect_new(stream.mixer());
             self.out = Some((stream, sink));
@@ -113,6 +117,11 @@ impl Sound {
     }
 }
 
+#[link(name = "asound")]
+extern "C" {
+    fn snd_config_update_free_global() -> std::ffi::c_int;
+}
+
 /// Tells ALSA where sound goes from now on: Bluetooth headphones, or the phone's speaker.
 fn route(headphones: Option<&str>) {
     let text = headphones.map_or(String::new(), |a| format!("pcm.!default {{ type plug slave.pcm {{ type bluealsa device \"{a}\" profile \"a2dp\" }} }}\n"));
@@ -127,6 +136,16 @@ fn reopen(app: &Turnmere, sound: &RefCell<Sound>) {
     let at = deck.get_position();
     sound.borrow_mut().clear();
     sound.borrow_mut().out = None;
+    // ALSA reads its settings once, and would go on with the old way.
+    // Safe: only this thread opens sound cards, and the last one was just closed
+    unsafe { snd_config_update_free_global(); }
+    let ears = deck.get_output() > 0;
+    if ears != sound.borrow().ears {
+        let mut s = sound.borrow_mut();
+        let now = s.other.replace(deck.get_volume()).unwrap_or(40);
+        s.ears = ears;
+        deck.set_volume(now);
+    }
     if active && deck.get_current() >= 0 {
         deck.invoke_start(deck.get_current());
         if at > 0 { sound.borrow_mut().jump = Some(at) }

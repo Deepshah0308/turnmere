@@ -678,18 +678,38 @@ component Long inherits Rectangle {
 
 component Pick inherits TouchArea { in property <int> index; clicked => { Deck.rows[Deck.depth] = self.index; Deck.select(); } }
 
+// Thin to look at, 44 points to touch. Like Level it moves with the finger, so a touch alone never makes the sound loud
+component VolumeLine inherits Rectangle {
+    width: 320px; height: 44px;
+    property <length> long: 216px;
+    accessible-role: slider;
+    accessible-label: "Volume";
+    accessible-value: Deck.volume;
+    Icon { x: 20px; width: 18px; height: 18px; line: "M4 7H8L13 3V17L8 13H4Z"; tint: Ink.warm; }
+    Icon { x: 282px; width: 18px; height: 18px; line: Lines.sound; tint: Ink.warm; }
+    Rectangle { x: 52px; width: root.long; height: 4px; border-radius: 2px; background: Deck.album.top.mix(white, 0.65); }
+    Rectangle { x: 52px; width: root.long * Deck.volume / 100; height: 4px; border-radius: 2px; background: Ink.primary; }
+    Rectangle { property <length> size: area.pressed ? 20px : 12px; x: 52px + root.long * Deck.volume / 100 - self.size / 2; width: self.size; height: self.size; border-radius: self.size / 2; background: Ink.primary; animate size { duration: 120ms; } }
+    area := TouchArea {
+        property <length> from;
+        property <int> began;
+        pointer-event(e) => { Deck.idle = 0; if (e.kind == PointerEventKind.down) { self.from = self.mouse-x; self.began = Deck.volume; } }
+        moved => { Deck.idle = 0; Deck.volume = clamp(self.began + round((self.mouse-x - self.from) / root.long * 100), 0, 100); }
+    }
+}
+
 component TouchPlayer inherits Rectangle {
     background: @linear-gradient(180deg, Deck.album.top 0%, Deck.album.bottom 100%);
     Header { title: Deck.problem; }
     Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
-    Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: Deck.loading ? "Loading…" : "Now playing"; font-size: 16px; }
-    Round { x: 260px; y: 32px; line: Lines.sound; label: "Choose speaker"; clicked => { Deck.open(Page.speakers, 0); } }
+    Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: Deck.loading ? "Loading…" : Deck.output > 0 ? Deck.outputs[Deck.output].name : "Now playing"; font-size: 16px; }
+    Round { x: 260px; y: 32px; line: Deck.output > 0 ? Lines.headphones : Lines.sound; label: "Choose speaker"; clicked => { Deck.open(Page.speakers, 0); } }
     Image { x: 40px; y: 92px; width: 240px; height: 240px; source: Deck.cover; }
     Bold { x: 20px; y: 344px; width: 280px; height: 28px; horizontal-alignment: center; text: Deck.song.title; font-size: 21px; }
     Plain { x: 20px; y: 372px; width: 280px; height: 22px; horizontal-alignment: center; color: Ink.warm; text: Deck.song.artist; font-size: 15px; }
     ProgressLine { y: 404px; }
     PlayButtons { x: 60px; y: 448px; all: true; }
-    Level { x: 10px; y: 512px; height: 46px; line: Lines.sound; name: "Volume"; value: Deck.volume; set(v) => { Deck.volume = v; } }
+    VolumeLine { y: 512px; }
 }
 
 export component Turnmere inherits Window {
