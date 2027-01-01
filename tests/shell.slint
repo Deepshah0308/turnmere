@@ -15,9 +15,9 @@ export component Check inherits Window {
         // holding Home shows the song, MENU leads to the list
         Deck.home-held(); root.b = Deck.page == Page.now; Deck.menu-pressed(); root.b = root.b && Deck.page == Page.songs; Deck.home-held(); Deck.home-held(); root.b = root.b && Deck.page == Page.now; Deck.home();
         // Settings, Display, Theme, Light; the wheel's settings sit under Music and on a touch page
-        tap(2); tap(3); tap(0); root.c = Deck.page == Page.choice && Deck.subject == Options.theme && !Deck.wheel; tap(1);
+        tap(2); tap(3); tap(0); root.c = Deck.page == Page.category && !Deck.wheel; tap(2); root.c = root.c && Deck.page == Page.choice && Deck.subject == Options.timeout; tap(1);
         root.c = root.c && Options.chosen[Options.theme] == 1 && Deck.page == Page.category;
-        Deck.menu-pressed(); tap(4); tap(1); root.c = root.c && Deck.page == Page.category && Options.categories[Deck.subject].name == "Click wheel" && !Deck.wheel; Deck.menu-pressed(); Deck.menu-pressed();
+        Deck.menu-pressed(); tap(4); tap(5); root.c = root.c && Deck.page == Page.category && Options.categories[Deck.subject].name == "Click wheel" && !Deck.wheel; Deck.menu-pressed(); Deck.menu-pressed();
         // speakers opened from the control center are for touch and return; Home drops both
         Deck.center(); root.d = Deck.page == Page.quick && !Deck.wheel; Deck.center(); root.d = root.d && Deck.page == Page.settings; Deck.center(); Deck.open(Page.speakers, 0); root.d = root.d && Deck.page == Page.speakers && !Deck.wheel; Deck.menu-pressed(); root.d = root.d && Deck.page == Page.quick; Deck.open(Page.speakers, 0); Deck.home(); tap(2); root.d = root.d && Deck.page == Page.settings;
         // the dark screen wakes to Lock, then opens; a press is one step; Lock takes no wheel or menu
@@ -49,6 +49,10 @@ export component Check inherits Window {
         Deck.wifi-word = "12345678"; Deck.send-password(); root.i = root.i && Deck.busy == "Home"; Deck.joined("no"); root.i = root.i && Deck.page == Page.password && Deck.radio-text == "no";
         Deck.send-password(); Deck.joined(""); root.i = root.i && Deck.page == Page.wifi && Deck.wifi-word == "" && Deck.busy == "";
         Deck.choose-network({ name: "Home", lock: 1, known: true }); root.i = root.i && Deck.busy == "Home" && Deck.page == Page.wifi; Deck.joined("");
+        // a group with one switch shows it instead of flipping it unseen
+        Deck.home(); Deck.open(Page.settings, 0); tap(6); root.c = root.c && Deck.page == Page.category && Options.chosen[Options.format] == 0;
+        // forgetting headphones takes two taps, and another tap on them calls it off
+        Deck.forget({ address: "1" }); root.i = root.i && Deck.forgetting == "1"; Deck.choose-device({ address: "1" }); root.i = root.i && Deck.forgetting == ""; Deck.busy = ""; Deck.forget({ address: "1" }); Deck.forget({ address: "1" }); root.i = root.i && Deck.forgetting == "";
         // the cursor stays inside the text
         Deck.wifi-word = "abc"; Deck.field = 3; Deck.open(Page.password, 0); Deck.move-cursor(-2); root.i = root.i && Deck.tail == 2; Deck.move-cursor(-9); root.i = root.i && Deck.tail == 3; Deck.move-cursor(9); root.i = root.i && Deck.tail == 0;
         // without the wheel the same lists work by touch

@@ -32,6 +32,11 @@ pub enum News {
     /// what is in reach, and why the last try failed
     Devices(Vec<bluetooth::Device>, String),
     Networks(Vec<wifi::Network>, String),
+    /// these headphones took the volume, and do it themselves from now on
+    Own(String),
+    /// the volume was changed on the headphones
+    Level(i32),
+    Button(bluetooth::Button),
 }
 
 /// The sound card and the song on it. Opened at the first song, so the player also starts without sound.
@@ -54,6 +59,14 @@ struct Sound {
     /// headphones have their own volume: what suits the small speaker is far too loud in an ear
     ears: bool,
     other: Option<i32>,
+    /// the headphones do the volume themselves
+    own: bool,
+    /// the volume they were last told, and when
+    told: Option<(i32, Instant)>,
+}
+
+impl Sound {
+    fn strength(&self, volume: i32) -> f32 { if self.own { 1. } else { loudness(volume) } }
 }
 
 impl Sound {
@@ -71,13 +84,16 @@ impl Sound {
         self.loading = false;
         if self.out.is_none() {
             // not open_default_stream: without the headphones it would take the speaker, out loud
-            let mut stream = OutputStreamBuilder::from_default_device()?.open_stream_or_fallback()?;
+            let mut stream = OutputStreamBuilder::from_default_device()?.with_error_callback(|_| {
+                // headphones that went away make this come thousands of times, until they leave the list
+                std::thread::sleep(Duration::from_millis(200));
+            }).open_stream_or_fallback()?;
             stream.log_on_drop(false);
             let sink = Sink::connect_new(stream.mixer());
             self.out = Some((stream, sink));
         }
         let sink = &self.out.as_ref().unwrap().1;
-        sink.set_volume(loudness(volume));
+        sink.set_volume(self.strength(volume));
         sink.append(tune);
         self.arrival = arrival;
         self.loaded = true;
@@ -146,10 +162,24 @@ fn reopen(app: &Turnmere, sound: &RefCell<Sound>) {
         s.ears = ears;
         deck.set_volume(now);
     }
+    { let mut s = sound.borrow_mut(); s.own = false; s.told = None; }
+    eprintln!("sound to the {}, volume {}", if ears { "headphones" } else { "speaker" }, deck.get_volume());
     if active && deck.get_current() >= 0 {
         deck.invoke_start(deck.get_current());
         if at > 0 { sound.borrow_mut().jump = Some(at) }
     }
+}
+
+/// The song at `at` first, and the others after it in an order that `seed` decides.
+fn mix(mut queue: Vec<i32>, at: usize, seed: u64) -> Vec<i32> {
+    if at >= queue.len() { return queue }
+    queue.swap(0, at);
+    let mut x = seed | 1;
+    for i in (2..queue.len()).rev() {
+        (x ^= x << 13, x ^= x >> 7, x ^= x << 17);
+        queue.swap(i, 1 + (x % i as u64) as usize);
+    }
+    queue
 }
 
 /// The text before the last `tail` letters, and those letters.
@@ -228,6 +258,7 @@ impl Shelf {
         let numbers: HashMap<&Source, i32> = lib.tracks.iter().enumerate().map(|(i, t)| (&t.source, i as i32)).collect();
         let current = self.playing.as_ref().and_then(|p| numbers.get(p)).copied();
         let queue: Vec<i32> = deck.get_queue().iter().filter_map(|i| numbers.get(&old.tracks.get(i as usize)?.source).copied()).collect();
+        let straight: Vec<i32> = deck.get_straight().iter().filter_map(|i| numbers.get(&old.tracks.get(i as usize)?.source).copied()).collect();
         let at = current.and_then(|c| queue.iter().position(|&i| i == c));
 
         // an open album or artist page follows its subject, or closes
@@ -258,6 +289,7 @@ impl Shelf {
         deck.set_artists(ModelRc::new(VecModel::from(artists)));
         deck.set_by_title(ints(lib.by_title.clone()));
         deck.set_found(ints(lib.search(&deck.get_query())));
+        deck.set_straight(ints(if at.is_some() { straight } else { lib.by_title.clone() }));
         deck.set_queue(ints(if at.is_some() { queue } else { lib.by_title.clone() }));
         deck.set_at(at.unwrap_or(0) as i32);
         deck.set_current(current.unwrap_or(-1));
@@ -283,11 +315,13 @@ impl Shelf {
 }
 
 /// Saved as "Theme=Light" lines: a setting that moves or disappears does no harm.
-fn save(app: &Turnmere, file: &Path, last: &mut String) {
+fn save(app: &Turnmere, sound: &RefCell<Sound>, file: &Path, last: &mut String) {
     let options = app.global::<Options>();
     let mut text = {
         let deck = app.global::<Deck>();
-        format!("volume={}\nlight={}\nserver={}\nuser={}\nsetup={}\n", deck.get_volume(), deck.get_light(), deck.get_server(), deck.get_user(), deck.get_setup() as i32)
+        // the volume of the headphones is not for the speaker
+        let volume = { let s = sound.borrow(); if s.ears { s.other.unwrap_or(40) } else { deck.get_volume() } };
+        format!("volume={}\nlight={}\nserver={}\nuser={}\nsetup={}\n", volume, deck.get_light(), deck.get_server(), deck.get_user(), deck.get_setup() as i32)
     };
     for (setting, value) in options.get_settings().iter().zip(options.get_chosen().iter()) {
         // a sleep timer does not outlive the evening
@@ -432,6 +466,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (app, shelf) = (app.as_weak(), shelf.clone());
         move |query| app.unwrap().global::<Deck>().set_found(ints(shelf.borrow().lib.search(&query)))
     });
+    deck.on_mix(|queue, at| ints(mix(queue.iter().collect(), at as usize, chrono::Local::now().timestamp_micros() as u64)));
+    deck.on_place(|queue, song| queue.iter().position(|s| s == song).unwrap_or(0) as i32);
     deck.on_before(|text, tail| cut(&text, tail).0.into());
     deck.on_insert(|text, tail, new| { let (a, b) = cut(&text, tail); format!("{a}{new}{b}").into() });
     deck.on_chop(|text, tail| { let (a, b) = cut(&text, tail); let mut a = a.to_string(); a.pop(); (a + b).into() });
@@ -481,7 +517,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     deck.on_use_device({ let blue = blue.clone(); move |address| { let _ = blue.send(bluetooth::Ask::Use(address.into())); } });
-    deck.on_forget_device(move |address| { let _ = blue.send(bluetooth::Ask::Forget(address.into())); });
+    deck.on_forget_device({ let blue = blue.clone(); move |address| { let _ = blue.send(bluetooth::Ask::Forget(address.into())); } });
     // the headphones that can play now, in the order of the list of speakers
     let ready = Rc::new(RefCell::new(Vec::<String>::new()));
     deck.on_use_output({
@@ -503,10 +539,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (light, battery) = (first_in("backlight").filter(|_| phone), Some(PathBuf::from("/sys/class/power_supply/battery")));
     let battery = battery.filter(|b| b.exists());
     let apply = {
-        let (app, mut last, mut shown) = (app.as_weak(), String::new(), None);
+        let (app, sound, mut last, mut shown) = (app.as_weak(), sound.clone(), String::new(), None);
         move || {
             let app = app.unwrap();
-            save(&app, &settings, &mut last);
+            save(&app, &sound, &settings, &mut last);
             let deck = app.global::<Deck>();
             let want = (deck.get_dark(), brightness(deck.get_light()));
             if let (Some(light), true) = (&light, shown != Some(want)) {
@@ -533,6 +569,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut changed = false;
                 // where sound goes from now on
                 let mut switch = None;
+                let mut button = None;
                 match news {
                     News::Files(files, covers) => {
                         for (key, cover) in covers { shelf.art.insert(key, cover.into()); }
@@ -590,6 +627,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             name: d.name.into(), address: d.address.into(), paired: d.paired, connected: d.ready,
                         }).collect::<Vec<_>>())));
                     }
+                    News::Own(address) => if ready.borrow().get((deck.get_output() - 1) as usize) == Some(&address) { sound.borrow_mut().own = true },
+                    News::Level(volume) => {
+                        let mut s = sound.borrow_mut();
+                        // right after the slider moved this is only its echo
+                        if s.own && deck.get_volume() != volume && s.told.is_none_or(|t| t.1.elapsed() > Duration::from_secs(2)) {
+                            // keep `told` in step, or the change would go back to the headphones
+                            s.told = s.told.map(|t| (volume, t.1));
+                            deck.set_volume(volume);
+                            deck.set_volume_shown(true);
+                        }
+                    }
+                    News::Button(b) => button = Some(b),
                     News::Trouble(text) => deck.set_server_text(text.into()),
                     News::Small(key, cover) => shelf.hang(&app, key, cover),
                     News::Large(number, cover) => if number == sound.borrow().number { deck.set_cover(Art::from(cover).image) },
@@ -606,13 +655,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 if changed && !shelf.show(&app) { sound.borrow_mut().clear(); deck.set_playing(false) }
-                // starting the song again needs the shelf
+                // starting a song needs the shelf: whatever can do that comes below, never in the match above
                 drop(shelf);
                 if let Some(to) = switch { route(to.as_deref()); reopen(&app, &sound) }
+                match button {
+                    Some(bluetooth::Button::Next) => deck.invoke_next(),
+                    Some(bluetooth::Button::Previous) => deck.invoke_previous(),
+                    Some(bluetooth::Button::Toggle) => deck.invoke_toggle(),
+                    Some(bluetooth::Button::Play) => if !deck.get_playing() { deck.invoke_toggle() },
+                    Some(bluetooth::Button::Pause) => if deck.get_playing() { deck.invoke_toggle() },
+                    None => {}
+                }
             }
             // real time, so a busy moment does not make the timers slow
             while counted < began.elapsed().as_secs() { counted += 1; deck.invoke_second() }
-            let (mut ended, volume) = (false, loudness(deck.get_volume()));
+            // one volume for the slider and the headphones
+            if let (Some(address), mut s) = (ready.borrow().get((deck.get_output() - 1) as usize), sound.borrow_mut()) {
+                let want = deck.get_volume();
+                if s.told.is_none_or(|t| t.0 != want) { s.told = Some((want, Instant::now())); let _ = blue.send(bluetooth::Ask::Level(address.clone(), want)); }
+            }
+            let (mut ended, volume) = (false, sound.borrow().strength(deck.get_volume()));
             {
                 let mut sound = sound.borrow_mut();
                 if sound.number != last { (broken, last) = (false, sound.number) }
@@ -660,6 +722,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixes_every_song_once() {
+        let all: Vec<i32> = (0..50).collect();
+        let mixed = mix(all.clone(), 7, 12345);
+        assert_eq!(mixed[0], 7);
+        assert_ne!(mixed, mix(all.clone(), 7, 54321));
+        let mut sorted = mixed; sorted.sort();
+        assert_eq!(sorted, all);
+        assert_eq!((mix(vec![], 0, 1), mix(vec![3], 0, 1), mix(vec![3, 4], 1, 1)), (vec![], vec![3], vec![4, 3]));
+    }
 
     #[test]
     fn cuts_at_the_cursor() {

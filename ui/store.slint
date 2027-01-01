@@ -52,7 +52,7 @@ export global Deck {
         { name: "Albums", page: Page.albums, line: "M3 3H17Q19 3 19 5V17Q19 19 17 19H3Q1 19 1 17V5Q1 3 3 3M5.4 11a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0", solid: "M8.5 11a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0" },
         { name: "Search", page: Page.search, line: "M14 14L19 19M3 8.5a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0" },
         { name: "Artists", page: Page.artists, line: "M2 18Q2 12 10 12Q18 12 18 18M6 5.5a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" },
-        { name: "Choose speaker", page: Page.speakers, line: "M1 7H5L10 3V17L5 13H1ZM14 7Q17 10 14 13M17 4Q22 10 17 16" },
+        { name: "Speaker", page: Page.speakers, line: "M1 7H5L10 3V17L5 13H1ZM14 7Q17 10 14 13M17 4Q22 10 17 16" },
         { name: "Sleep timer", page: Page.choice, setting: Options.sleep, line: "M16 13A7.5 7.5 0 1 1 8 3A6 6 0 0 0 16 13Z" },
     ];
     out property <[Entry]> apps: [
@@ -90,7 +90,29 @@ export global Deck {
     callback use-output(int);
     out property <int> shown-position: self.seeking ? self.seek-to : self.position;
 
-    public function play-from(queue: [int], at: int) { self.queue = queue; self.at = at; self.begin(); }
+    // the queue in its own order, for when shuffle goes off
+    in-out property <[int]> straight;
+    // the program does both: a new order that begins with this place, and where a song is in a queue
+    callback mix([int], int) -> [int];
+    mix(queue, at) => { return queue; }
+    callback place([int], int) -> int;
+    place(queue, song) => { return 0; }
+    public function play-from(queue: [int], at: int) {
+        self.straight = queue;
+        if (Options.chosen[Options.shuffle] == 1) { self.queue = self.mix(queue, at); self.at = 0; }
+        else { self.queue = queue; self.at = at; }
+        self.begin();
+    }
+    public function shuffle() {
+        self.idle = 0;
+        Options.chosen[Options.shuffle] = 1 - Options.chosen[Options.shuffle];
+        // the song goes on, only what comes after it changes
+        if (self.current >= 0) {
+            if (Options.chosen[Options.shuffle] == 1) { self.queue = self.mix(self.queue, self.at); self.at = 0; }
+            else { self.queue = self.straight; self.at = self.place(self.straight, self.current); }
+        }
+    }
+    public function repeat() { self.idle = 0; Options.chosen[Options.repeat] = mod(Options.chosen[Options.repeat] + 1, 3); }
     // why a song would not play
     in-out property <string> problem;
     function begin() {
@@ -203,7 +225,7 @@ export global Deck {
         self.layer = 0;
         self.tail = 0;
         if (page == Page.wifi) { self.radio-text = ""; }
-        if (page == Page.bluetooth) { self.radio-text = ""; }
+        if (page == Page.bluetooth) { self.radio-text = ""; self.forgetting = ""; }
         if (page == Page.server) { self.secret = ""; self.field = self.server == "" ? 0 : self.user == "" ? 1 : 2; if (self.server-state == 0) { self.server-text = ""; } }
         if (self.depth == 0 && (page == Page.music || page == Page.now)) { self.depth = self.music-left; }
         if (page == Page.music || (page == Page.now && self.page == Page.now)) { return; }
@@ -231,10 +253,12 @@ export global Deck {
         else { self.open(entry.page, entry.page == Page.choice ? entry.setting : 0); }
     }
     function open-setting(index: int) {
-        if (Options.settings[index].options.length > 0) { self.open(Page.choice, index); }
+        if (index == Options.shuffle) { self.shuffle(); }
+        // of two choices the other one is meant
+        else if (Options.settings[index].options.length == 2) { Options.chosen[index] = 1 - Options.chosen[index]; }
+        else if (Options.settings[index].options.length > 0) { self.open(Page.choice, index); }
         else if (Options.settings[index].note != "") { self.open(Page.note, index); }
         else if (index == Options.wheel) { self.open(Page.category, Options.categories.length - 1); }
-        else if (index == Options.level) { self.open(Page.quick, 0); }
         else if (index == Options.speakers) { self.open(Page.speakers, 0); }
         else if (index == Options.server) { self.open(Page.server, 0); }
         else if (index == Options.wifi) { self.open(Page.wifi, 0); }
@@ -329,8 +353,16 @@ export global Deck {
         self.radio-text = problem;
         if (problem == "" && self.page == Page.password) { self.wifi-word = ""; self.back(); self.radio-text = ""; }
     }
+    // the device whose cross was tapped once
+    in-out property <string> forgetting;
+    public function forget(d: Device) {
+        self.idle = 0;
+        if (self.forgetting == d.address) { self.forgetting = ""; self.forget-device(d.address); }
+        else { self.forgetting = d.address; }
+    }
     public function choose-device(d: Device) {
         self.idle = 0;
+        self.forgetting = "";
         if (self.busy == "") { self.busy = d.address; self.radio-text = ""; self.use-device(d.address); }
     }
 
@@ -379,8 +411,8 @@ export global Deck {
             else { self.open-entry(self.apps[self.row]); }
         } else if (self.page == Page.clocks) { self.open-entry(self.clock-menu[self.row]); }
         else if (self.page == Page.settings) {
-            // a group of one opens it at once
-            if (Options.categories[self.row].items.length == 1) { self.open-setting(Options.categories[self.row].items[0]); } else { self.open(Page.category, self.row); }
+            // a group of one opens it at once, unless it is a switch, which has to be seen
+            if (Options.categories[self.row].items.length == 1 && Options.settings[Options.categories[self.row].items[0]].options.length != 2) { self.open-setting(Options.categories[self.row].items[0]); } else { self.open(Page.category, self.row); }
         } else if (self.page == Page.server) { if (self.row == 1) { self.sign-out(); } self.back(); }
         else if (self.page == Page.category) { self.open-setting(Options.categories[self.subject].items[self.row]); }
         else if (self.page == Page.choice) { self.choose(self.subject, self.row); }

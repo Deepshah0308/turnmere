@@ -14,7 +14,7 @@ This is an early version. It is fun to use, but not a finished product:
 
 - **Nothing stays after a restart.** You need a computer and the cable to start it again, and then you join the Wi-Fi, sign in to Jellyfin, pair your headphones and copy your songs again.
 - **Watch the volume.** iOS protects the small speaker from too much sound, Linux does not. The player stays 6 dB below the loudest level. That is a guess, not a measured limit.
-- **Bluetooth sound is new.** It was tried with a laptop that acts as a speaker, not with real headphones yet. The buttons on the headphones do nothing so far.
+- **Bluetooth sound is new.** It was tried with one pair of headphones (Powerbeats Pro) and with a laptop that acts as a speaker.
 - **Not tried yet:** wired headphones, and how long the battery lasts.
 - **Not available:** camera, Touch ID, vibration, phone calls.
 - It was tried on one phone, model A1530, from one computer with Linux Mint.
@@ -25,7 +25,8 @@ Restarting into another system uses a known weakness in the phone's start-up cod
 
 - Songs, albums, artists and search, with a click wheel you turn with your thumb, or with a player that uses the whole screen (Settings, Music, Player style)
 - A first start like on a new phone: theme, Wi-Fi, player, Jellyfin and headphones
-- Bluetooth headphones and speakers. When they disconnect, the music stops
+- Bluetooth headphones and speakers, with one volume for the phone and the headphones, and their own volume apart from the speaker's. When they disconnect, the music stops
+- Shuffle and repeat
 - Jellyfin: sign in on the phone, songs start while they are still loading
 - MP3, FLAC, OGG, M4A (AAC and Apple Lossless) and WAV. Jellyfin converts anything else to MP3
 - Lock screen with playback buttons, control center, light and dark theme
@@ -84,7 +85,7 @@ On the phone, open Settings, Jellyfin. Type the address of your server, your use
 
 ## Bluetooth headphones
 
-Turn on pairing mode on the headphones. On the phone, open Settings, Bluetooth, and tap their name. The music moves over by itself. To hear the phone again, use Choose speaker in Music.
+Turn on pairing mode on the headphones. On the phone, open Settings, Bluetooth, and tap their name. The music moves over by itself. To hear the phone again, tap Speaker in Music.
 
 ## Buttons
 
@@ -117,7 +118,7 @@ tests/gallery.py build/gallery
 
 The builds use two processor cores, so your computer stays usable.
 
-Good next steps: the buttons on Bluetooth headphones, keeping the sign-in after a restart, and speaker protection.
+Good next steps: keeping the sign-in after a restart, and speaker protection.
 
 ## License
 
