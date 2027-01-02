@@ -5,6 +5,7 @@ mod jellyfin;
 mod keep;
 mod library;
 mod loved;
+mod pieces;
 mod radio;
 mod raise;
 mod server;

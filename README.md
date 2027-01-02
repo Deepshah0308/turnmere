@@ -1,6 +1,6 @@
 # Turnmere: bring an old iPhone 5S back from the grave
 
-A custom OS setup that turns an old iPhone 5S into a music player with a click wheel. See the [web page](https://deepshah0308.github.io/turnmere/) for a quick look.
+A custom OS setup that turns an old iPhone 5S into a music player with a click wheel. See the [web page](https://deepshah0308.github.io/turnmere/) for a quick look, and [how it was made](https://deepshah0308.github.io/turnmere/blog.html).
 
 ![Home, control center, Jellyfin, songs, now playing and the lock screen](docs/screens.png)
 
@@ -124,7 +124,7 @@ From then on `phone/start-linux.sh` is all you need after the phone was off. iOS
 
 - The alarm is in Clock. It sounds from the phone itself, also when headphones are connected, and gets louder in a minute. If the music you chose does not play within 12 seconds, a tone does. Power or a volume button snoozes, Home stops it.
 - The alarm only works while the phone is on and runs Turnmere. Leave it on its charger, and try it once before you rely on it.
-- The stations come from the free list of [radio-browser.info](https://www.radio-browser.info). The player plays MP3 and AAC stations.
+- The stations come from the free list of [radio-browser.info](https://www.radio-browser.info). The player plays MP3 and AAC stations, also those that come in pieces (HLS), such as All India Radio. It does not play AAC+.
 - The flashlight is in the control center and on the lock screen. It is the light beside the camera, and so far only works on the iPhone 5S with the board n53; `torch.rs` says how.
 
 ## Jellyfin
@@ -160,7 +160,7 @@ Turn on pairing mode on the headphones. On the phone, open Settings, Bluetooth, 
 | Folder | What is in it |
 | --- | --- |
 | `ui/` | The screens. `store.slint` knows what plays and where you are, `main.slint` draws it |
-| `src/` | The program around it: `main.rs` sound and time, `library.rs` songs, `jellyfin.rs` and `server.rs` the server, `wifi.rs` and `bluetooth.rs` the radios, `share.rs` and `share.html` adding music from a browser, `keep.rs` saved songs, `loved.rs` favourites, `radio.rs` stations, `alarm.rs`, `torch.rs` and `raise.rs` what they say |
+| `src/` | The program around it: `main.rs` sound and time, `library.rs` songs, `jellyfin.rs` and `server.rs` the server, `wifi.rs` and `bluetooth.rs` the radios, `share.rs` and `share.html` adding music from a browser, `keep.rs` saved songs, `loved.rs` favourites, `radio.rs` and `pieces.rs` stations, `alarm.rs`, `torch.rs` and `raise.rs` what they say |
 | `docs/` | The web page |
 | `phone/` | Scripts for the phone. `begin.sh` runs there first, `start-player.sh` after it |
 | `tools/` | The builds. `make-boot.sh` makes what the phone starts with, and the logo |

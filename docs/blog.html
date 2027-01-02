@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How an old iPhone 5S became a music player | Turnmere</title>
+<meta name="description" content="The story of Turnmere: starting Linux on an iPhone 5S, building a player in Rust and Slint, and finding out how to switch on the camera flash without Apple.">
+<link rel="canonical" href="https://deepshah0308.github.io/turnmere/blog.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How an old iPhone 5S became a music player">
+<meta property="og:description" content="The story of Turnmere: starting Linux on an iPhone 5S, building a player in Rust and Slint, and finding out how to switch on the camera flash without Apple.">
+<meta property="og:url" content="https://deepshah0308.github.io/turnmere/blog.html">
+<meta property="og:image" content="https://deepshah0308.github.io/turnmere/screens.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#10141c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2380e4ce'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2310141c'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BlogPosting","headline":"How an old iPhone 5S became a music player","description":"The story of Turnmere: starting Linux on an iPhone 5S, building a player in Rust and Slint, and finding out how to switch on the camera flash without Apple.","datePublished":"2027-01-01","image":"https://deepshah0308.github.io/turnmere/screens.png","url":"https://deepshah0308.github.io/turnmere/blog.html","author":{"@type":"Person","name":"Deepshah0308","url":"https://github.com/Deepshah0308"}}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<article>
+<p><a href="./">Turnmere</a></p>
+<h1>How an old iPhone 5S became a music player</h1>
+<p class="by">1 January 2027</p>
+
+<p>I had an iPhone 5S that gets no more updates. Apps stop opening on a phone like that, but the screen, the speaker, the Wi-Fi and the buttons are still fine. So I wanted it to do one thing well: play music, as if Apple had designed the whole system for only that.</p>
+<p>The result is <a href="https://github.com/Deepshah0308/turnmere">Turnmere</a>, a free player that replaces everything you see on the phone. I made it together with Claude Code, an AI that writes and runs code. I decided what it should be, pressed the buttons and listened. It wrote the code, tested it on the phone over the cable, and was told when something was wrong. That happened a lot.</p>
+
+<div class="row">
+<figure><img src="home.png" width="320" height="568" alt="Home screen with Music, Clock, Settings and Radio"><figcaption>Home</figcaption></figure>
+<figure><img src="touch-now.png" width="320" height="568" alt="The player with a large cover"><figcaption>Playing by touch</figcaption></figure>
+<figure><img src="now.png" width="320" height="568" alt="The player with a click wheel"><figcaption>Or with a wheel</figcaption></figure>
+</div>
+
+<h2>Getting in</h2>
+<p>The iPhone 5S has a weakness in the code it starts with. It is called checkm8, and because that code is burned into the chip, no update can remove it. With a cable and the right button presses, a computer can start another system.</p>
+<p><a href="https://github.com/OrchardLinux/orchard">Orchard Linux</a> does that hard part: it starts Linux on the phone and has drivers for the screen, touch, sound, Wi-Fi and Bluetooth. Turnmere would not exist without it. Everything first ran in the phone's memory only, so a restart always brought iOS back.</p>
+
+<h2>One program for the whole phone</h2>
+<p>There is no desktop and no app store underneath. One program, written in Rust with <a href="https://slint.dev">Slint</a> for the screens, draws every pixel, plays the sound and handles the buttons. The phone's processor draws it all, without the graphics chip, so animations had to stay simple.</p>
+<p>The first version had a click wheel everywhere, like an old iPod. I only wanted it for music, and now that is how it works. You can also switch it off. Mine is off.</p>
+
+<h2>What went wrong</h2>
+<table>
+<tr><th>What I saw</th><th>What it was</th></tr>
+<tr><td>Headphones connected, but the music stayed on the speaker</td><td>The Powerbeats Pro start with their own volume at zero. The phone has to raise it.</td></tr>
+<tr><td>Wi-Fi was gone after a restart</td><td>The Wi-Fi chip has to be switched off properly first. Now it is back within 19 seconds.</td></tr>
+<tr><td>No battery level</td><td>The battery's gauge sometimes misses its start. The phone now starts it again.</td></tr>
+<tr><td>Making iOS smaller stopped halfway</td><td>The phone's clock was wrong, so the tool thought it was stuck.</td></tr>
+<tr><td>The laptop ran hot</td><td>The build used all eight cores. Now it uses two.</td></tr>
+</table>
+
+<h2>Making it stay</h2>
+<p>Songs that vanish after every restart are no fun. So iOS gave up 6 of the phone's 16 GB, and Turnmere got its own part of the storage next to it. That took two and a half minutes, after a full backup. Both systems still start.</p>
+<p>One limit will not go away: after the phone was fully off, it needs the computer and the cable again. A restart from Settings works without them.</p>
+
+<h2>The flashlight</h2>
+<p>I asked for a flashlight, and Linux had no idea that the phone has one.</p>
+<p>Apple's own description of the hardware lists a pin called <code>torch_enable</code>. Switching it on did nothing. The first answer I got was a white screen as a lamp, which is not what I meant.</p>
+<p>A circuit diagram of the phone explained it. That pin only wakes the chip that drives the light. The chip's input for steady light is not connected to anything, so it has to be told over two thin wires that belong to the camera, and Linux has no driver for those.</p>
+<p>So the player now speaks to it by hand, switching two pins up and down in the right rhythm. We first only asked the chip for its contents. It answered with <code>11 e0 a4 20 42 7f 7f 7f</code>, which fits a chip that Linux has known for years from other devices, the LM3646. From there it was four short messages: off, how bright, half for the cool light and half for the warm one, on.</p>
+<figure style="max-width:16rem"><img src="lock.png" width="320" height="568" alt="Lock screen with the flashlight switched on"><figcaption>Bottom left: a real flashlight.</figcaption></figure>
+
+<h2>Radio, and Vividh Bharati</h2>
+<p>I also wanted radio with Bollywood songs. The free list of <a href="https://www.radio-browser.info">radio-browser.info</a> has thousands of stations, and most send one endless MP3. All India Radio, with its station Vividh Bharati, sends short pieces with a list that keeps changing. The player now collects those pieces, takes the sound out of them and joins them again.</p>
+
+<h2>What it can do now</h2>
+<ul>
+<li>Play a Jellyfin library, also without Wi-Fi once an album is saved</li>
+<li>Play songs you drop on a web page from any computer in the same Wi-Fi</li>
+<li>Internet radio, favourites, a sleep timer and an alarm</li>
+<li>Bluetooth headphones</li>
+<li>Wake up when you tap it or pick it up</li>
+</ul>
+
+<h2>What is still missing</h2>
+<p>It was tried on one phone. Linux does not protect the small speaker the way iOS does, so the player stays below full volume, and that level is a guess. Nobody has measured how long the battery lasts. The camera and Touch ID do not work. The alarm is new, so do not miss a flight because of it.</p>
+
+<h2>Try it</h2>
+<p>If you have an iPhone 5S in a drawer, <a href="./#install">here is how to install it</a>. You need a computer with Linux, and it is at your own risk. Without the phone, the same player runs in a window. Tell us <a href="https://github.com/Deepshah0308/turnmere/issues">how it went</a>, also when it did not work.</p>
+</article>
+</main>
+<footer>Turnmere is free software under the GNU GPL 3. It is not made or approved by Apple. iPhone and iOS are trademarks of Apple Inc.</footer>
+</body>
+</html>

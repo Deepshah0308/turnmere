@@ -8,6 +8,8 @@ pub struct Station { pub id: String, pub name: String, pub detail: String, pub u
     /// bytes in a second
     pub speed: usize }
 
+/// The kind of a station that comes in pieces, see pieces.rs.
+const PIECES: &str = "pieces";
 const LISTS: [&str; 2] = ["https://all.api.radio-browser.info", "https://de1.api.radio-browser.info"];
 /// More is not kept: a station goes on forever, the phone's memory does not.
 const TANK: usize = 1 << 20;
@@ -22,8 +24,10 @@ fn agent() -> ureq::Agent {
 pub fn station(v: &Value) -> Option<Station> {
     let text = |k: &str| v[k].as_str().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     let (kind, url) = (text("codec").to_lowercase(), text("url_resolved"));
-    // what this player can read: no AAC+, and no streams in pieces
-    if !["mp3", "aac"].contains(&kind.as_str()) || v["hls"].as_i64() == Some(1) || !web(&url) || text("name").is_empty() { return None }
+    // what this player can read: no AAC+. Pieces often are a film's with the radio's sound
+    let pieces = v["hls"].as_i64() == Some(1);
+    let kind = if pieces && ["aac", "aac,h.264"].contains(&kind.as_str()) { PIECES.into() } else { kind };
+    if !(if pieces { kind == PIECES } else { ["mp3", "aac"].contains(&kind.as_str()) }) || !web(&url) || text("name").is_empty() { return None }
     let first = text("tags").split(',').next().unwrap_or_default().trim().to_string();
     let detail = [text("country"), first].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
     Some(Station { id: text("stationuuid"), name: text("name"), detail, url, picture: Some(text("favicon")).filter(|p| web(p)).unwrap_or_default(), kind,
@@ -31,7 +35,7 @@ pub fn station(v: &Value) -> Option<Station> {
 }
 
 pub fn card(s: &Station) -> Value {
-    json!({ "stationuuid": s.id, "name": s.name, "country": s.detail, "url_resolved": s.url, "favicon": s.picture, "codec": s.kind, "bitrate": s.speed / 125 })
+    json!({ "stationuuid": s.id, "name": s.name, "country": s.detail, "url_resolved": s.url, "favicon": s.picture, "codec": if s.kind == PIECES { "aac" } else { &s.kind }, "hls": (s.kind == PIECES) as i32, "bitrate": s.speed / 125 })
 }
 
 /// "language:" and a language finds what is spoken and sung in it.
@@ -113,8 +117,11 @@ impl Seek for Live {
 }
 
 pub fn open(s: &Station) -> Result<(Tune, Flow), Failure> {
-    let body = agent().get(&s.url).call()?.into_body().into_reader();
-    let (live, flow) = Live::fill(body, s.speed);
+    if s.kind == PIECES {
+        let (live, flow) = Live::fill(crate::pieces::Pieces::open(agent(), &s.url)?, s.speed);
+        return Ok((Box::new(rodio::Decoder::builder().with_data(live).with_hint("aac").build()?), flow))
+    }
+    let (live, flow) = Live::fill(agent().get(&s.url).call()?.into_body().into_reader(), s.speed);
     Ok((Box::new(rodio::Decoder::builder().with_data(live).with_hint(&s.kind).build()?), flow))
 }
 
@@ -135,7 +142,9 @@ mod tests {
         let s = station(&entry("MP3", 0, "https://a.b/c")).unwrap();
         assert_eq!((s.name.as_str(), s.detail.as_str(), s.speed, s.picture.as_str()), ("Sea FM", "Norway · jazz", 8000, ""));
         assert_eq!(station(&card(&s)).unwrap(), s);
-        for (codec, hls, url) in [("AAC+", 0, "https://a.b"), ("AAC", 1, "https://a.b"), ("MP3", 0, "file:///etc/passwd"), ("MP3", 0, "")] { assert!(station(&entry(codec, hls, url)).is_none()) }
+        let p = station(&entry("AAC,H.264", 1, "https://a.b/c")).unwrap();
+        assert_eq!((p.kind.as_str(), station(&card(&p))), (PIECES, Some(p.clone())));
+        for (codec, hls, url) in [("AAC+", 0, "https://a.b"), ("AAC+", 1, "https://a.b"), ("MP3", 1, "https://a.b"), ("MP3", 0, "file:///etc/passwd"), ("MP3", 0, "")] { assert!(station(&entry(codec, hls, url)).is_none()) }
     }
 
     #[test]
@@ -167,5 +176,12 @@ mod tests {
         assert!(all.len() > 20);
         let played = all.iter().take(5).filter(|s| match open(s) { Ok((tune, _flow)) => tune.take(44100).count() == 44100, Err(e) => { eprintln!("{}: {e}", s.name); false } }).count();
         assert!(played >= 3, "{played} of 5");
+        // All India Radio comes in pieces: longer than the first three
+        let air: Vec<_> = find("language:hindi").unwrap().into_iter().filter(|s| s.kind == PIECES).collect();
+        let played: Vec<_> = air.iter().take(8).filter(|s| match open(s) {
+            Ok((tune, _flow)) => { let (rate, channels) = (tune.sample_rate(), tune.channels()); let (began, n) = (std::time::Instant::now(), rate as usize * channels as usize * 8); let ok = tune.take(n).filter(|v| v.abs() > 0.001).count() > n / 20; eprintln!("{}: {rate} Hz, {channels} channels, {ok}, {:?}", s.name, began.elapsed()); ok }
+            Err(e) => { eprintln!("{}: {e}", s.name); false }
+        }).collect();
+        assert!(played.len() * 2 > air.len().min(8), "{} of {}", played.len(), air.len());
     }
 }
