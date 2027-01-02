@@ -1,6 +1,7 @@
 //! Turnmere: the music player's screens, its songs and its sound.
 mod bluetooth;
 mod jellyfin;
+mod keep;
 mod library;
 mod server;
 mod share;
@@ -26,6 +27,8 @@ pub enum News {
     Signed(Option<Server>, String),
     Songs(Vec<Found>),
     Trouble(String),
+    /// the server's songs that are saved on the phone, those still to come, and why it stopped
+    Kept { songs: Vec<Found>, waiting: HashSet<String>, trouble: &'static str, bytes: u64 },
     Small(String, Cover),
     /// for the song with this number
     Tune(u64, Result<(Tune, Option<Arrival>), Failure>),
@@ -189,16 +192,18 @@ fn cut(text: &str, tail: i32) -> (&str, &str) {
     text.split_at(if tail <= 0 { text.len() } else { at })
 }
 
+fn file(path: &Path) -> Result<Tune, Failure> {
+    let file = fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    Ok(Box::new(Decoder::builder().with_data(std::io::BufReader::new(file)).with_byte_len(length).with_seekable(true).build()?))
+}
+
 /// Opens a song. This can take seconds, so it runs beside the screen.
-fn open(song: &Source, server: Option<&Server>) -> Result<(Tune, Option<Arrival>), Failure> {
+fn open(song: &Source, server: Option<&Server>, kept: &Path) -> Result<(Tune, Option<Arrival>), Failure> {
     match song {
-        Source::File(path) => {
-            let file = fs::File::open(path)?;
-            let length = file.metadata()?.len();
-            let tune = Decoder::builder().with_data(std::io::BufReader::new(file)).with_byte_len(length).with_seekable(true).build()?;
-            Ok((Box::new(tune), None))
-        }
+        Source::File(path) => Ok((file(path)?, None)),
         Source::Remote(id) => {
+            if let Some(tune) = keep::place(kept, id).and_then(|p| file(&p).ok()) { return Ok((tune, None)) }
             let server = server.ok_or("not signed in")?;
             let stream = |converted| -> Result<(Tune, Option<Arrival>), Failure> {
                 let mut stream = server.open(id, converted).map_err(|t| t.text())?;
@@ -237,6 +242,9 @@ struct Shelf {
     lib: Library,
     files: Vec<Found>,
     remote: Vec<Found>,
+    /// songs of the server that are saved on the phone, and the ids of those still to come
+    saved: Vec<Found>,
+    waiting: HashSet<String>,
     art: HashMap<String, Art>,
     playing: Option<Source>,
 }
@@ -250,11 +258,36 @@ impl Shelf {
             top: shade(art.color, 0.34), bottom: shade(art.color, 0.1), accent: Color::from_rgb_u8(accent[0], accent[1], accent[2]) }
     }
 
+    /// Saved songs the server did not name: it is out of reach, or you signed out.
+    fn extra(&self) -> Vec<&Found> {
+        let there: HashSet<&Source> = self.remote.iter().map(|f| &f.source).collect();
+        self.saved.iter().filter(|f| !there.contains(&f.source)).collect()
+    }
+
+    /// The server's songs of an album, or all of them.
+    fn of_server(&self, album: Option<usize>) -> HashSet<&str> {
+        let all = self.lib.tracks.iter().filter(|t| album.is_none_or(|a| t.album == a));
+        all.filter_map(|t| match &t.source { Source::Remote(id) => Some(id.as_str()), Source::File(_) => None }).collect()
+    }
+
+    /// Shows how much of each album is saved.
+    fn mark(&self, app: &Turnmere) {
+        let saved: HashSet<&str> = self.saved.iter().map(keep::id).collect();
+        let (mut all, mut albums) = (Keep::default(), vec![Keep::default(); self.lib.albums.len()]);
+        for t in &self.lib.tracks {
+            let Source::Remote(id) = &t.source else { continue };
+            for k in [&mut all, &mut albums[t.album]] { k.total += 1; k.saved += saved.contains(id.as_str()) as i32; k.waiting += self.waiting.contains(id) as i32; }
+        }
+        app.global::<Deck>().set_keep_all(all);
+        app.global::<Deck>().set_keeps(ModelRc::new(VecModel::from(albums)));
+    }
+
     /// Sorts everything again and shows it. What plays, its queue and the open album stay, whatever their new numbers are.
     /// False when the song that plays is gone.
     fn show(&mut self, app: &Turnmere) -> bool {
         let deck = app.global::<Deck>();
-        let old = std::mem::replace(&mut self.lib, library::arrange(self.files.iter().chain(&self.remote).cloned().collect()));
+        let new = library::arrange(self.files.iter().chain(&self.remote).chain(self.extra()).cloned().collect());
+        let old = std::mem::replace(&mut self.lib, new);
         let lib = &self.lib;
         let numbers: HashMap<&Source, i32> = lib.tracks.iter().enumerate().map(|(i, t)| (&t.source, i as i32)).collect();
         let current = self.playing.as_ref().and_then(|p| numbers.get(p)).copied();
@@ -267,7 +300,9 @@ impl Shelf {
         for step in 12..24 {
             let subject = subjects.row_data(step).unwrap_or(0) as usize;
             let now = match trail.row_data(step) {
-                Some(Page::Album) => old.albums.get(subject).and_then(|o| lib.albums.iter().position(|a| (&a.group, &a.name, &a.artist) == (&o.group, &o.name, &o.artist))),
+                // about the whole server, not one album
+                Some(Page::Keep) if subjects.row_data(step) == Some(-1) => continue,
+                Some(Page::Album | Page::Keep) => old.albums.get(subject).and_then(|o| lib.albums.iter().position(|a| (&a.group, &a.name, &a.artist) == (&o.group, &o.name, &o.artist))),
                 Some(Page::Artist) => old.artists.get(subject).and_then(|o| lib.artists.iter().position(|a| a.0 == o.0)),
                 _ => continue,
             };
@@ -294,6 +329,7 @@ impl Shelf {
         deck.set_queue(ints(if at.is_some() { queue } else { lib.by_title.clone() }));
         deck.set_at(at.unwrap_or(0) as i32);
         deck.set_current(current.unwrap_or(-1));
+        self.mark(app);
         let gone = self.playing.is_some() && current.is_none();
         if gone { self.playing = None }
         !gone
@@ -422,9 +458,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (news, receive) = std::sync::mpsc::channel::<News>();
     let (ask, asked) = std::sync::mpsc::channel::<Ask>();
     let deck = app.global::<Deck>();
+    // hidden, so the music folder does not show these songs a second time
+    let kept = music.join(".jellyfin");
+    let (hold, held) = std::sync::mpsc::channel::<keep::Ask>();
+    keep::run(kept.clone(), held, news.clone());
+    deck.on_keep({
+        let (app, shelf, server) = (app.as_weak(), shelf.clone(), server.clone());
+        move |album, what| {
+            let mut shelf = shelf.borrow_mut();
+            let ids: HashSet<String> = shelf.of_server(usize::try_from(album).ok()).into_iter().map(String::from).collect();
+            // the answer can take a moment, the screen does not wait for it
+            let ask = if what == 0 {
+                let Some(server) = server.borrow().clone() else { return };
+                let here: HashSet<&str> = shelf.saved.iter().map(keep::id).collect();
+                // in album order, as you would listen to them
+                let found: HashMap<&Source, &Found> = shelf.remote.iter().map(|f| (&f.source, f)).collect();
+                let songs: Vec<Found> = shelf.lib.tracks.iter().filter_map(|t| found.get(&t.source)).filter(|f| ids.contains(keep::id(f)) && !here.contains(keep::id(f))).map(|f| (*f).clone()).collect();
+                shelf.waiting.extend(songs.iter().map(|f| keep::id(f).to_string()));
+                keep::Ask::Save(server, songs)
+            } else {
+                shelf.waiting.retain(|i| !ids.contains(i));
+                if what == 1 { keep::Ask::Stop(ids) } else { keep::Ask::Remove(ids) }
+            };
+            shelf.mark(&app.unwrap());
+            let _ = hold.send(ask);
+        }
+    });
 
     deck.on_start({
-        let (app, shelf, sound, server, news) = (app.as_weak(), shelf.clone(), sound.clone(), server.clone(), news.clone());
+        let (app, shelf, sound, server, news, kept) = (app.as_weak(), shelf.clone(), sound.clone(), server.clone(), news.clone(), kept.clone());
         move |index| {
             let (app, mut shelf, mut sound) = (app.unwrap(), shelf.borrow_mut(), sound.borrow_mut());
             let Some(track) = shelf.lib.tracks.get(index as usize).cloned() else { return };
@@ -434,12 +496,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sound.loading = true;
             let deck = app.global::<Deck>();
             if let Some(art) = shelf.art.get(&album.key(&shelf.lib)) { deck.set_cover(art.image.clone()) } else { deck.set_cover(Image::default()) }
-            let (server, news) = (server.borrow().clone(), news.clone());
+            let (server, news, kept) = (server.borrow().clone(), news.clone(), kept.clone());
             std::thread::spawn(move || {
-                let _ = news.send(News::Tune(number, open(&track.source, server.as_ref())));
+                let _ = news.send(News::Tune(number, open(&track.source, server.as_ref(), &kept)));
                 let picture = match &track.source {
                     Source::File(path) => library::picture(path),
-                    Source::Remote(_) => server.filter(|_| album.picture).and_then(|s| s.cover(&album.group, LARGE)),
+                    Source::Remote(_) => keep::picture(&kept, &album.group).or_else(|| server.filter(|_| album.picture).and_then(|s| s.cover(&album.group, LARGE))),
                 };
                 let _ = news.send(News::Large(number, library::cover(picture.as_deref(), &album.name, LARGE)));
             });
@@ -602,6 +664,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (mut ticks, began, mut counted) = (0u32, Instant::now(), 0);
         // the connection broke during the song with the number `last`
         let (mut broken, mut last, mut warned) = (false, 0, false);
+        // the size of the files, and of the saved songs
+        let mut sizes = (0, 0);
         move || {
             let app = app.unwrap();
             let deck = app.global::<Deck>();
@@ -613,10 +677,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut button = None;
                 match news {
                     News::Files(files, covers, bytes) => {
-                        deck.set_songs_size(match files.len() { 0 => "No songs yet".into(), 1 => format!("1 song, {}", share::size(bytes)), n => format!("{n} songs, {}", share::size(bytes)) }.into());
+                        sizes.0 = bytes;
                         for (key, cover) in covers { shelf.art.insert(key, cover.into()); }
                         shelf.files = files;
                         changed = true;
+                    }
+                    News::Kept { songs, waiting, trouble, bytes } => {
+                        sizes.1 = bytes;
+                        deck.set_keep_trouble(trouble.into());
+                        let before: Vec<Found> = shelf.extra().into_iter().cloned().collect();
+                        (shelf.saved, shelf.waiting) = (songs, waiting);
+                        changed = shelf.extra().into_iter().ne(&before);
+                        shelf.mark(&app);
                     }
                     News::Songs(songs) => {
                         deck.set_server_text(format!("Signed in to {} as {}.\n\n{}", deck.get_server().trim_start_matches("https://"), deck.get_user(), match songs.len() { 0 => "This server has no music yet. Check that its music library has songs, and scan it there.".into(), 1 => "1 song.".into(), n => format!("{n} songs.") }).into());
@@ -635,7 +707,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         deck.set_server_state(0);
                         deck.set_server_text(why.into());
                         *server.borrow_mut() = None;
-                        changed = !shelf.remote.is_empty();
+                        changed |= !shelf.remote.is_empty();
                         shelf.remote.clear();
                     }
                     News::Networks(all, problem) => {
@@ -696,6 +768,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
+                let songs = match shelf.files.len() + shelf.saved.len() { 0 => "No songs yet".into(), n => format!("{n} song{}, {}", if n == 1 { "" } else { "s" }, share::size(sizes.0 + sizes.1)) };
+                if deck.get_songs_size() != songs.as_str() { deck.set_songs_size(songs.into()) }
                 if changed && !shelf.show(&app) { sound.borrow_mut().clear(); deck.set_playing(false) }
                 // starting a song needs the shelf: whatever can do that comes below, never in the match above
                 drop(shelf);

@@ -31,6 +31,7 @@ Restarting into another system uses a known weakness in the phone's start-up cod
 - Shuffle and repeat
 - Add songs from the browser of any computer or phone in your Wi-Fi
 - Jellyfin: sign in on the phone, songs start while they are still loading
+- Save albums from Jellyfin on the phone, to play them without Wi-Fi
 - MP3, FLAC, OGG, M4A (AAC and Apple Lossless) and WAV. Jellyfin converts anything else to MP3
 - Lock screen with playback buttons, control center, light and dark theme
 - Sleep timer, timer, stopwatch and a charging clock
@@ -119,6 +120,8 @@ From then on `phone/start-linux.sh` is all you need after the phone was off. iOS
 
 On the phone, open Settings, Jellyfin. Type the address of your server, your user name and your password.
 
+- To play an album without Wi-Fi, open it and tap the arrow at the top right. With the click wheel it is the last line of the album. All songs at once: Settings, Jellyfin, Songs on this phone. The same page removes them again.
+- Songs are saved the way your server has them. A FLAC song takes about 30 MB, an MP3 about 8 MB. `phone/save.sh` leaves them out of the backup.
 - The player asks Jellyfin for all music your user may see. It does not matter where the server keeps the files.
 - Without `http://` or `https://` in front, the player uses https. Type `http://` yourself for a server without it, and only in your own network, because then anyone in between can read your password.
 - Your password is not saved. The phone keeps a key from the server, and Sign out deletes it on both sides.

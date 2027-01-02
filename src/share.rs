@@ -5,7 +5,7 @@ use std::{fs, io::{self, BufRead, BufReader, Read, Write}, net::{TcpListener, Tc
 
 pub const PORT: u16 = 8080;
 /// Stays free: without it the phone could not save its settings any more, or would run out of memory.
-const SPARE: u64 = 64 << 20;
+pub const SPARE: u64 = 64 << 20;
 const PAGE: &str = include_str!("share.html");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

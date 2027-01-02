@@ -1,9 +1,10 @@
-import { Deck, Page, Entry, Album, Song, Artist, Output, Network, Device } from "store.slint";
+import { Deck, Page, Entry, Album, Song, Artist, Output, Network, Device, Keep } from "store.slint";
 import { Options } from "options.slint";
 import { Ink, Lines, Bold, Plain, Icon, Header } from "look.slint";
 import { ClickWheel } from "wheel.slint";
 import { Splash } from "splash.slint";
-export { Deck, Options, Lines, Album, Song, Artist, Output, Network, Device }
+import { Brick, Snake } from "games.slint";
+export { Deck, Options, Lines, Album, Song, Artist, Output, Network, Device, Keep }
 
 // A list on the upper panel. Drag to scroll, tap to open; the wheel does the same.
 component RowList inherits Rectangle {
@@ -144,7 +145,7 @@ component TouchPage inherits Rectangle {
     Header { }
     Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
     Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: root.title; font-size: 20px; }
-    if !Deck.setup && Deck.screen != Page.note && Deck.screen != Page.choice: Round { x: 260px; y: 32px; line: "M2 5H11M15 5H18M2 15H5M9 15H18M11 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"; label: "Control center"; clicked => { Deck.center(); } }
+    if !Deck.setup && Deck.screen != Page.note && Deck.screen != Page.choice && Deck.screen != Page.keep && Deck.screen != Page.games && Deck.screen != Page.game: Round { x: 260px; y: 32px; line: "M2 5H11M15 5H18M2 15H5M9 15H18M11 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"; label: "Control center"; clicked => { Deck.center(); } }
     Flickable {
         y: 92px;
         height: parent.height - self.y;
@@ -163,7 +164,7 @@ component Panel inherits TouchPage {
     Bold { y: 110px; height: 90px; width: 100%; horizontal-alignment: center; text: root.number; font-size: root.number.character-count > 5 ? 60px : 72px; }
     Text { x: 20px; y: 30px; width: 280px; text: root.message; color: Ink.primary; font-size: 17px; wrap: word-wrap; }
     for action[i] in root.actions: Rectangle {
-        x: 10px; y: 320px + i * 66px; width: 300px; height: 56px; border-radius: 16px;
+        x: 10px; y: min(320px, 466px - root.actions.length * 66px) + i * 66px; width: 300px; height: 56px; border-radius: 16px;
         background: press.pressed || i == 0 ? Ink.focus : Ink.tile;
         accessible-role: button;
         accessible-label: action;
@@ -737,11 +738,15 @@ component Welcome inherits Rectangle {
 component Long inherits Rectangle {
     in property <string> title;
     in property <int> length;
+    in property <Keep> keep;
     out property <int> first: max(0, floor(-area.content-y / 60px));
     background: Ink.canvas;
     Header { }
     Round { x: 4px; y: 32px; line: "M12 4L6 10L12 16"; label: "Back"; clicked => { Deck.menu-pressed(); } }
     Bold { x: 60px; y: 32px; width: 200px; height: 56px; horizontal-alignment: center; text: root.title; font-size: 20px; }
+    // of an album of the server: save it on the phone
+    if root.keep.total > 0: Round { x: 260px; y: 32px; line: root.keep.saved == root.keep.total ? "M4 10L8 14L16 6" : "M10 3V13M6 9L10 13L14 9M4 17H16"; faint: root.keep.waiting > 0;
+        label: root.keep.saved == root.keep.total ? "On this phone" : root.keep.waiting > 0 ? "Saving" : "Save on this phone"; clicked => { Deck.open(Page.keep, Deck.subject); } }
     if root.length == 0: Plain { x: 20px; y: 160px; width: 280px; height: 100px; wrap: word-wrap; horizontal-alignment: center; text: Deck.server-state == 2 ? Deck.server-text : "No music yet. Connect your Jellyfin server, or copy songs to the phone with your computer."; font-size: 16px; }
     if root.length == 0 && Deck.server-state != 2: Wide { y: 290px; text: "Connect to Jellyfin"; strong: true; clicked => { Deck.open(Page.server, 0); } }
     area := Flickable {
@@ -832,6 +837,7 @@ export component Turnmere inherits Window {
         if Deck.screen == Page.album: RowList {
             step: 60px; fits: 4; lead: 1;
             MediaRow { y: -parent.first * 60px; title: "Play album"; detail: Deck.albums[Deck.subject].artist; cover: Deck.albums[Deck.subject].cover; on: Deck.row == 0; }
+            if Deck.keeps[Deck.subject].total > 0: MediaRow { property <int> i: Deck.albums[Deck.subject].songs.length + 1; property <Keep> keep: Deck.keeps[Deck.subject]; y: (self.i - parent.first) * 60px; icon: self.keep.saved == self.keep.total ? "M4 10L8 14L16 6" : "M10 3V13M6 9L10 13L14 9M4 17H16"; title: self.keep.saved == self.keep.total ? "On this phone" : "Save on this phone"; detail: self.keep.saved + " of " + self.keep.total + " songs"; on: Deck.row == self.i; }
             for k in 4: SongRow { property <int> i: parent.first + k; property <[int]> list: Deck.albums[Deck.subject].songs; visible: self.i > 0 && self.i <= self.list.length; y: k * 60px; song: Deck.songs[self.list[max(0, self.i - 1)]]; on: Deck.row == self.i; }
         }
         if Deck.screen == Page.artist: RowList {
@@ -867,6 +873,7 @@ export component Turnmere inherits Window {
             property <bool> album: Deck.screen == Page.album;
             property <[int]> list: self.album ? Deck.albums[Deck.subject].songs : Deck.artists[Deck.subject].songs;
             title: self.album ? Deck.albums[Deck.subject].name : Deck.artists[Deck.subject].name; length: self.list.length + 1;
+            keep: self.album ? Deck.keeps[Deck.subject] : { total: 0 };
             MediaRow { y: 0; title: one.album ? "Play album" : "Play all"; detail: one.album ? Deck.albums[Deck.subject].artist : Deck.artists[Deck.subject].detail; cover: one.album ? Deck.albums[Deck.subject].cover : Deck.artists[Deck.subject].cover; on: all.pressed; all := Pick { index: 0; } }
             for k in 9: SongRow { property <int> i: one.first + k; visible: self.i > 0 && self.i < one.length; y: self.i * 60px; number: one.album ? self.i : 0; length: one.album ? Deck.time(self.song.seconds) : ""; song: Deck.songs[one.list[max(0, self.i - 1)]]; on: pick5.pressed; pick5 := Pick { index: parent.i; } }
         }
@@ -879,7 +886,13 @@ export component Turnmere inherits Window {
     if Deck.screen == Page.storage: StoragePage { }
     if Deck.screen == Page.search: SearchPage { }
     if Deck.screen == Page.server && Deck.server-state != 2: ServerPage { }
-    if Deck.screen == Page.server && Deck.server-state == 2: Panel { title: "Jellyfin"; message: Deck.server-text; actions: ["Done", "Sign out"]; }
+    if Deck.screen == Page.server && Deck.server-state == 2: Panel { title: "Jellyfin"; message: Deck.server-text; actions: Deck.keep-all.total > 0 ? ["Done", "Songs on this phone", "Sign out"] : ["Done", "Sign out"]; }
+    if Deck.screen == Page.keep: Panel { title: Deck.subject < 0 ? "All Jellyfin songs" : Deck.albums[Deck.subject].name; message: Deck.keep-note; actions: Deck.keep-answers; }
+    if Deck.screen == Page.games: TouchPage {
+        title: "You found it"; content: 2 * 56px; card: true;
+        for name[i] in ["Brick", "Snake"]: TouchLine { y: i * 56px; index: i; name: name; arrow: true; }
+    }
+    if Deck.screen == Page.game: TouchPage { title: Deck.subject == 0 ? "Brick" : "Snake"; if Deck.subject == 0: Brick { } if Deck.subject == 1: Snake { } }
     if Deck.screen == Page.clocks: TouchPage {
         title: "Clock"; content: Deck.clock-menu.length * 56px; card: true;
         for entry[i] in Deck.clock-menu: TouchLine { y: i * 56px; index: i; name: entry.name; arrow: true; }
@@ -920,7 +933,7 @@ export component Turnmere inherits Window {
         title: "Timer"; content: Deck.minutes.length * 56px; card: true;
         for m[i] in Deck.minutes: TouchLine { y: i * 56px; index: i; name: m == 1 ? "1 minute" : m + " minutes"; }
     }
-    if Deck.screen == Page.note: Panel { title: Options.settings[Deck.subject].name + (Deck.answers.length > 1 ? "?" : ""); message: Deck.note; actions: Deck.answers; }
+    if Deck.screen == Page.note: Panel { title: Options.settings[Deck.subject].name + (Deck.answers.length > 1 ? "?" : ""); message: Deck.note; actions: Deck.answers; if Deck.subject == Options.about: TouchArea { height: 300px; clicked => { Deck.wonder(); } } }
     if Deck.screen == Page.timer: Panel { title: "Timer"; number: Deck.time(Deck.timer-left); actions: [Deck.timer-on ? "Pause" : "Resume", "Cancel"]; }
     if Deck.screen == Page.stopwatch: Panel { title: Deck.notice != "" ? Deck.notice : "Stopwatch"; number: Deck.time(Deck.watch-time); actions: [Deck.watch-on ? "Pause" : "Start", "Reset"]; }
     if Deck.screen == Page.elapsed: Panel { title: "Time is up"; message: Deck.playing ? "Timer finished. Music continues." : "Timer finished."; actions: ["Dismiss", "Repeat"]; }

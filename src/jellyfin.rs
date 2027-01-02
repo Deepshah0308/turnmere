@@ -95,17 +95,29 @@ impl Server {
             .body_mut().with_config().limit(8 << 20).read_to_vec().ok()
     }
 
-    /// Starts to fetch a song. `converted` asks the server for MP3, for the kinds this player cannot read itself.
-    pub fn open(&self, song: &str, converted: bool) -> Result<Stream, Trouble> {
+    /// Starts to fetch a song, and tells how long it is if the server does. `converted` asks for MP3, for the kinds this player cannot read itself.
+    pub fn fetch(&self, song: &str, converted: bool, limit: Option<Duration>) -> Result<(impl Read + Send + 'static, Option<u64>), Trouble> {
         let path = if converted { format!("/Audio/{song}/stream.mp3?audioCodec=mp3&audioBitRate=256000&deviceId={}", self.device) }
             else { format!("/Audio/{song}/stream?static=true&deviceId={}", self.device) };
-        let answer = self.get(&path)?;
+        let answer = self.agent.get(format!("{}{path}", self.base)).config().timeout_recv_body(limit).build().header("Authorization", self.card()).call()?;
         let length = answer.body().content_length().filter(|&l| l > 0);
-        Ok(Stream::fill(answer.into_body().into_reader(), length))
+        Ok((answer.into_body().into_reader(), length))
+    }
+
+    /// A song that plays while it arrives.
+    pub fn open(&self, song: &str, converted: bool) -> Result<Stream, Trouble> {
+        let (from, length) = self.fetch(song, converted, None)?;
+        Ok(Stream::fill(from, length))
     }
 }
 
-fn song(v: &Value) -> Option<Found> {
+/// A song the way the server writes it, so that `song` reads it again.
+pub fn card(f: &Found) -> Value {
+    json!({ "Id": crate::keep::id(f), "Name": f.title, "Artists": [f.artist], "Album": f.album, "AlbumArtist": f.owner, "AlbumId": f.group, "AlbumPrimaryImageTag": f.picture.then_some("yes"),
+        "ParentIndexNumber": f.order.0, "IndexNumber": f.order.1, "RunTimeTicks": f.seconds as u64 * 10_000_000 })
+}
+
+pub fn song(v: &Value) -> Option<Found> {
     let text = |v: &Value| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
     let artist = v["Artists"].as_array().map(|a| a.iter().filter_map(text).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty())
         .or_else(|| text(&v["AlbumArtist"])).unwrap_or("Unknown artist".into());

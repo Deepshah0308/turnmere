@@ -1,0 +1,120 @@
+// The first iPod had a game behind its About page. This one has two: see wonder() in store.slint.
+import { Deck } from "store.slint";
+import { Ink, Bold } from "look.slint";
+
+export component Brick inherits Rectangle {
+    property <[bool]> gone: [];
+    property <int> left: 24;
+    property <int> tries: 3;
+    property <bool> on;
+    property <length> paddle: 125px;
+    property <length> x-ball: 155px;
+    property <length> y-ball: 380px;
+    property <length> dx: 3px;
+    property <length> dy: -5px;
+    property <int> hit;
+    width: 320px; height: 476px;
+    function begin() {
+        if (self.left == 0 || self.tries == 0) { self.left = 24; self.tries = 3; }
+        if (self.left == 24) { self.gone = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]; }
+        self.x-ball = self.paddle + 30px; self.y-ball = 400px; self.dy = -5px; self.on = true;
+    }
+    function step() {
+        Deck.idle = 0;
+        self.x-ball += self.dx; self.y-ball += self.dy;
+        if (self.x-ball < 0px || self.x-ball > 310px) { self.dx = -self.dx; self.x-ball = clamp(self.x-ball, 0px, 310px); }
+        if (self.y-ball < 0px) { self.dy = 5px; }
+        // four rows of six, each 52 x 22 with a gap
+        self.hit = self.y-ball >= 30px && self.y-ball < 118px ? floor((self.y-ball - 30px) / 22px) * 6 + clamp(floor((self.x-ball + 5px - 4px) / 52px), 0, 5) : -1;
+        if (self.hit >= 0 && !self.gone[self.hit]) { self.gone[self.hit] = true; self.left -= 1; self.dy = -self.dy; if (self.left == 0) { self.on = false; } }
+        if (self.dy > 0px && self.y-ball > 410px && self.y-ball < 422px && self.x-ball > self.paddle - 10px && self.x-ball < self.paddle + 70px) {
+            // the edge of the paddle sends it off to the side
+            self.dy = -5px; self.dx = (self.x-ball + 5px - self.paddle - 35px) / 8;
+        }
+        if (self.y-ball > 470px) { self.tries -= 1; self.on = false; }
+    }
+    Timer { interval: 33ms; running: root.on && !Deck.dark; triggered => { root.step(); } }
+    for i in 24: Rectangle {
+        visible: !root.gone[i];
+        x: 4px + mod(i, 6) * 52px + 1px; y: 30px + floor(i / 6) * 22px; width: 50px; height: 20px; border-radius: 4px;
+        background: i < 6 ? #ffd080 : i < 12 ? #80e4ce : i < 18 ? #b0a0ff : #c5d2e3;
+    }
+    Rectangle { x: root.x-ball; y: root.y-ball; width: 10px; height: 10px; border-radius: 5px; background: Ink.primary; }
+    Rectangle { x: root.paddle; y: 420px; width: 70px; height: 10px; border-radius: 5px; background: Ink.focus; }
+    if !root.on: Bold { y: 200px; width: 100%; height: 60px; horizontal-alignment: center; font-size: 20px;
+        text: root.left == 0 ? "You won. Once more?" : root.tries == 0 ? "Once more?" : root.tries == 3 ? "Tap to play" : root.tries + (root.tries == 1 ? " ball left" : " balls left"); }
+    TouchArea {
+        moved => { Deck.idle = 0; root.paddle = clamp(self.mouse-x - 35px, 0px, 250px); }
+        clicked => { if (!root.on) { root.begin(); } }
+    }
+}
+
+// Swipe to turn, eat the dot, do not bite yourself. The edges lead to the other side.
+export component Snake inherits Rectangle {
+    // when the head was last in each of the 12 x 14 fields: the snake is where that is not long ago
+    property <[int]> seen: [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ];
+    property <int> now: 1000;
+    property <int> length: 3;
+    property <int> best;
+    property <int> head: 78;
+    property <int> food: 82;
+    property <int> dx: 1;
+    property <int> dy;
+    // the way it really went last, so that two quick swipes cannot turn it around on the spot
+    property <int> went-x: 1;
+    property <int> went-y;
+    property <bool> on;
+    property <length> from-x;
+    property <length> from-y;
+    width: 320px; height: 476px;
+    function begin() {
+        // all old traces are long ago now
+        self.now += 1000; self.length = 3; self.head = 78; self.food = 82; self.dx = 1; self.dy = 0; self.went-x = 1; self.went-y = 0;
+        self.seen[78] = self.now; self.on = true;
+    }
+    function step() {
+        Deck.idle = 0;
+        self.now += 1; self.went-x = self.dx; self.went-y = self.dy;
+        self.head = mod(mod(self.head, 12) + self.dx + 12, 12) + mod(floor(self.head / 12) + self.dy + 14, 14) * 12;
+        if (self.now - self.seen[self.head] < self.length) { self.on = false; }
+        self.seen[self.head] = self.now;
+        if (self.head == self.food) { self.length += 1; self.best = max(self.best, self.length - 3); self.food = -1; }
+        // a taken field: another try with the next step
+        if (self.food < 0) { self.food = mod(self.now * 37 + self.head * 5, 168); if (self.now - self.seen[self.food] < self.length) { self.food = -1; } }
+    }
+    function turn(x: length, y: length) {
+        if (max(abs(x), abs(y)) > 18px) {
+            if (abs(x) > abs(y)) { if (self.went-x == 0) { self.dx = x > 0px ? 1 : -1; self.dy = 0; } }
+            else if (self.went-y == 0) { self.dy = y > 0px ? 1 : -1; self.dx = 0; }
+            self.from-x += x; self.from-y += y;
+        }
+    }
+    Timer { interval: 170ms; running: root.on && !Deck.dark; triggered => { root.step(); } }
+    Rectangle {
+        x: 4px; y: 4px; width: 312px; height: 364px; border-radius: 8px; background: Ink.tile;
+        for s[i] in root.seen: Rectangle { visible: root.now - s < root.length; x: mod(i, 12) * 26px + 1px; y: floor(i / 12) * 26px + 1px; width: 24px; height: 24px; border-radius: 6px; background: i == root.head ? Ink.primary : Ink.focus; }
+        if root.food >= 0: Rectangle { x: mod(root.food, 12) * 26px + 6px; y: floor(root.food / 12) * 26px + 6px; width: 14px; height: 14px; border-radius: 7px; background: #ffd080; }
+    }
+    Bold { y: 376px; width: 100%; height: 40px; horizontal-alignment: center; font-size: 20px; text: (root.length - 3) + "   best " + root.best; }
+    if !root.on: Bold { y: 412px; width: 100%; height: 40px; horizontal-alignment: center; font-size: 17px; text: root.now == 1000 ? "Tap to play, swipe to turn" : "Tap to play again"; }
+    TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.from-x = self.mouse-x; root.from-y = self.mouse-y; } }
+        moved => { if (root.on) { root.turn(self.mouse-x - root.from-x, self.mouse-y - root.from-y); } }
+        clicked => { if (!root.on) { root.begin(); } }
+    }
+}

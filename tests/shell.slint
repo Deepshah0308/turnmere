@@ -3,7 +3,7 @@ import { Deck, Page } from "../ui/store.slint";
 import { Options } from "../ui/options.slint";
 import { Songs } from "songs.slint";
 export component Check inherits Window {
-    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h; property <bool> i; property <bool> j; property <bool> k;
+    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h; property <bool> i; property <bool> j; property <bool> k; property <bool> l;
     data := Songs { }
     function tap(row: int) { Deck.rows[Deck.depth] = row; Deck.select(); }
     init => {
@@ -63,6 +63,13 @@ export component Check inherits Window {
         // the first start: Home keeps it, no control center, seven pages, then Home is home again
         Deck.begin-setup(); root.j = root.j && Deck.page == Page.welcome && !Deck.pulls; Deck.home-held(); root.j = root.j && Deck.page == Page.welcome; Deck.setup-next(); Deck.setup-next(); Deck.open(Page.wifi, 0); Deck.home(); root.j = root.j && Deck.page == Page.welcome && Deck.setup-step == 2;
         Deck.setup-next(); Deck.setup-next(); Deck.setup-next(); Deck.setup-next(); root.j = root.j && Deck.setup; Deck.setup-next(); root.j = root.j && !Deck.setup && Deck.page == Page.home && Deck.pulls;
-        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j && root.k ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j, root.k);
+        // an album of the server: the last row asks to save it, and comes back to it; each answer does what it says; all songs are found by way of Settings
+        Options.chosen[Options.style] = 1; Deck.keeps = [{ total: 0 }, { total: 3 }]; Deck.keep-all = { total: 3, saved: 3 }; Deck.server-state = 2;
+        Deck.open(Page.music, 0); Deck.open(Page.album, 0); root.l = Deck.count == 4; Deck.back(); Deck.open(Page.album, 1); root.l = root.l && Deck.count == 5; tap(4); root.l = root.l && Deck.page == Page.keep && Deck.count == 2 && Deck.keep-what(1) == 0; tap(1); root.l = root.l && Deck.page == Page.album;
+        tap(4); Deck.keeps = [{ total: 0 }, { total: 3, saved: 1, waiting: 2 }]; root.l = root.l && Deck.keep-what(1) == 1; Deck.keeps = [{ total: 0 }, { total: 3, saved: 1 }]; root.l = root.l && Deck.count == 3 && Deck.keep-what(1) == 0 && Deck.keep-what(2) == 2; Deck.keeps = [{ total: 0 }, { total: 3, saved: 3 }]; root.l = root.l && Deck.count == 2 && Deck.keep-what(1) == 2;
+        Deck.home(); Deck.open(Page.settings, 0); tap(5); tap(1); root.l = root.l && Deck.page == Page.keep && Deck.keep-what(1) == 2; tap(0); root.l = root.l && Deck.page == Page.server && Deck.server-state == 2;
+        // seven taps on About, not fewer
+        Deck.open(Page.note, Options.about); Deck.wonder(); Deck.wonder(); Deck.wonder(); Deck.wonder(); Deck.wonder(); Deck.wonder(); root.l = root.l && Deck.page == Page.note; Deck.wonder(); root.l = root.l && Deck.page == Page.games; tap(1); root.l = root.l && Deck.page == Page.game && Deck.subject == 1;
+        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j && root.k && root.l ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j, root.k, root.l);
     }
 }
