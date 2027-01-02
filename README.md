@@ -13,7 +13,7 @@ Turnmere is a music player for the iPhone 5S, written in Rust with [Slint](https
 This is an early version. It is fun to use, but not a finished product:
 
 - **Starting it always needs a computer and the cable.** Nobody can change that: the phone only accepts another system through the cable. Once it runs, you can unplug it.
-- **In memory, nothing stays after a restart.** Then you join the Wi-Fi, sign in to Jellyfin, pair your headphones and copy your songs again. The [lasting install](#keep-it-on-the-phone) changes that, but it is **not tried on a real phone yet**, only on invented disks.
+- **In memory, nothing stays after a restart.** Then you join the Wi-Fi, sign in to Jellyfin, pair your headphones and copy your songs again. The [lasting install](#keep-it-on-the-phone) changes that. It is **new, and tested on one phone** (16 GB, iOS 12.4.8): songs, settings and Wi-Fi stayed, and Restart in Settings came back without the computer. After the phone was fully off, it still needs the computer and the cable.
 - **It cannot switch the phone off.** Linux has no way to do that on the iPhone 5S. Restart into iOS and switch it off there.
 - **Watch the volume.** iOS protects the small speaker from too much sound, Linux does not. The player stays 6 dB below the loudest level. That is a guess, not a measured limit.
 - **Bluetooth sound is new.** It was tried with one pair of headphones (Powerbeats Pro) and with a laptop that acts as a speaker.
