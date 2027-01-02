@@ -23,6 +23,7 @@ pub fn run(file: PathBuf, asked: Receiver<Ask>, news: Sender<News>) {
         let mut server = load(&file);
         if let Some(s) = &server { let _ = news.send(News::Signed(Some(s.clone()), String::new())); }
         let mut wait = Duration::ZERO;
+        let began = std::time::Instant::now();
         let (mut known, mut covers) = (HashSet::new(), Vec::<Found>::new());
         loop {
             let ask = if covers.is_empty() { asked.recv_timeout(if server.is_some() { wait } else { Duration::from_secs(3600) }) }
@@ -67,7 +68,8 @@ pub fn run(file: PathBuf, asked: Receiver<Ask>, news: Sender<News>) {
                             server = None;
                             news.send(News::Signed(None, "The server signed you out".into()))
                         }
-                        Err(t) => { wait = Duration::from_secs(20); news.send(News::Trouble(format!("{}. Trying again…", t.text()))) }
+                        // right after a start the Wi-Fi is not there yet
+                        Err(t) => { wait = Duration::from_secs(if began.elapsed() < Duration::from_secs(90) { 3 } else { 20 }); news.send(News::Trouble(format!("{}. Trying again…", t.text()))) }
                     },
                 },
             };
