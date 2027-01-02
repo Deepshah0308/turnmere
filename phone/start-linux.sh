@@ -5,7 +5,7 @@
 S=$(mktemp -d); O=${ORCHARD:-$(command -v orchard || echo "$HOME/.local/bin/orchard")}; USB=${USB:-/sys/bus/usb/devices}; ST=${ST:-$S/status}
 rm -f "$ST"; wait_ms=1500
 B=$(cd "$(dirname "$0")/.." && pwd)/build/boot
-[ -n "$DRY" ] || "$B/../../tools/make-boot.sh" || exit 1
+[ -n "$DRY$SHRINK" ] || "$B/../../tools/make-boot.sh" || exit 1
 mode() { local d; for d in "$USB"/*/idVendor; do [ "$(cat "$d" 2>/dev/null)" = 05ac ] && { cat "${d%idVendor}idProduct" 2>/dev/null; return; }; done; echo none; }
 say() { [ -n "$QUIET" ] || { spd-say -C 2>/dev/null; spd-say -r 20 "$1" 2>/dev/null || pw-play /usr/share/sounds/freedesktop/stereo/bell.oga; } & }
 big() { clear; printf '\n\n\e[%sm%*s\n   %-60s\n%*s\e[0m\n\n' "$1" 63 '' "$2" 63 ''; printf '   %s\n' "${@:3}"; }
@@ -26,8 +26,14 @@ while :; do
   fi
   echo "try $try wait=$wait_ms result=$m after=$(( $(now) - t ))" >> "$ST"
   case $m in
-    1227) big '1;30;42' "GOT IT! Let go of everything." "Starting Linux..."; say "Got it. Let go of everything."
+    1227) big '1;30;42' "GOT IT! Let go of everything." "$([ -n "$SHRINK" ] && echo "Making iOS smaller. Do not unplug the phone!" || echo "Starting Linux...")"; say "Got it. Let go of everything."
       [ -n "$DRY" ] && exit 0
+      if [ -n "$SHRINK" ]; then
+        sleep 2; "$O" resize --ramdisk --size "$SHRINK" --device "${DEVICE:-n53}" --wait 20; r=$?; echo "resize $SHRINK: $r" >> "$ST"
+        echo; [ $r = 0 ] && echo "   iOS is smaller now. Check that iOS starts, then run phone/start-linux.sh and phone/install-lasting.sh" ||
+          echo "   This did not work. Do not try again right away: see what it says above, and whether iOS still starts."
+        exit $r
+      fi
       sleep 2; busy=; [ -n "$again" ] && busy=--busy-cpu
       # the logo sits right behind the first loader. After a failed try it goes without, to rule that out
       loader=m1n1-logo.bin; [ -n "$again" ] && loader=m1n1.bin

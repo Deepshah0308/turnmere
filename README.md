@@ -89,11 +89,18 @@ This gives Turnmere its own part of the storage, so that songs, settings, sign-i
 **This step is new and can go wrong.** In the worst case you have to restore the phone with iTunes or Finder, which erases it. Make a full backup of iOS first, and keep a copy on a second disk.
 
 1. Keep what is on the phone now, if Turnmere is running: `phone/save.sh`
-2. Make iOS smaller. This is Orchard's tool, and it is marked as experimental. 4 is the number of GB you take away from iOS:
+2. Make iOS smaller. The script looks at how full your phone is and recommends a size. `look` changes nothing, and a number of GB at the end overrules it. The tool behind it is Orchard's, and is marked as experimental.
 
    ```sh
-   orchard resize --ramdisk --size 4 --device n53
+   phone/make-room.sh look
+   phone/make-room.sh
    ```
+
+   | iPhone 5S | Recommended, if iOS has room | MP3 songs (320 kbit/s) | FLAC songs |
+   | --- | --- | --- | --- |
+   | 16 GB | 6 GB | about 550 | about 200 |
+   | 32 GB | 16 GB | about 1600 | about 550 |
+   | 64 GB | 32 GB | about 3250 | about 1100 |
 
    Start iOS once and check that it works.
 3. Start Linux with `phone/start-linux.sh`. Then see how much space there is, and install:
@@ -147,6 +154,7 @@ Turn on pairing mode on the headphones. On the phone, open Settings, Bluetooth, 
 cargo test                      # add -- --ignored to also try Jellyfin's public demo server
 tests/run.sh
 tests/storage.sh
+python3 phone/storage-advice.py test
 tests/gallery.py build/gallery
 ```
 
