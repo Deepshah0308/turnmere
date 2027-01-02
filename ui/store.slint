@@ -2,7 +2,7 @@
 // The program around it (src/main.rs) fills in the songs, plays them and keeps the time.
 import { Options } from "options.slint";
 
-export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server, wifi, password, bluetooth, storage, keep, games, game, radio, tune, loved, alarm, wake, welcome }
+export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server, wifi, password, bluetooth, storage, keep, games, game, radio, tune, hindi, loved, alarm, wake, welcome }
 
 export struct Album {
     name: string, artist: string, cover: image, songs: [int],
@@ -194,13 +194,14 @@ export global Deck {
     out property <string> alarm-text: self.snooze-left > 0 ? "Alarm again in " + ceil(self.snooze-left / 60) + " min" : self.alarm-on ? "Alarm " + self.clock(self.alarm-at) : "";
     public function move-alarm(minutes: int) { self.idle = 0; self.alarm-at = mod(self.alarm-at + minutes + 1440, 1440); self.alarm-on = true; self.snooze-left = 0; }
     public function switch-alarm() { self.idle = 0; if (self.alarm-on || self.snooze-left > 0) { self.alarm-on = false; self.snooze-left = 0; } else { self.alarm-on = true; } }
-    public function start-ringing() { self.lamp = false; self.shine(false); self.ringing = true; self.snooze-left = 0; self.dark = false; self.idle = 0; self.volume-shown = false; self.ring(); }
+    public function start-ringing() { self.ringing = true; self.snooze-left = 0; self.dark = false; self.idle = 0; self.volume-shown = false; self.ring(); }
     public function end-ringing(again: bool) { self.ringing = false; self.idle = 0; if (again) { self.snooze-left = 9 * 60; } self.hush(); }
 
-    // --- the flashlight: the light beside the camera, and the whole screen in white
+    // --- the flashlight: the light beside the camera. It stays on when the phone locks
+    in property <bool> torch;
     in-out property <bool> lamp;
-    callback shine(bool);
-    public function light-up(on: bool) { self.idle = 0; self.lamp = on; self.shine(on); }
+    callback shine(bool) -> bool;
+    public function light-up(on: bool) { self.idle = 0; self.lamp = self.shine(on); }
 
     // --- timers
     // the program calls second() once for each second that really passed
@@ -214,10 +215,10 @@ export global Deck {
     // seconds since you last touched anything
     in-out property <int> idle;
     public function second() {
-        self.idle = self.ringing || self.lamp ? 0 : self.idle + 1;
+        self.idle = self.ringing ? 0 : self.idle + 1;
         if (self.snooze-left > 0) { self.snooze-left -= 1; if (self.snooze-left == 0) { self.start-ringing(); } }
         // the charging clock is there to be looked at
-        if (!self.dark && !(self.page == Page.clock && self.charging) && self.idle >= (Options.chosen[Options.timeout] == 0 ? 30 : Options.chosen[Options.timeout] == 1 ? 45 : Options.chosen[Options.timeout] == 2 ? 60 : 120)) {
+        if (!self.dark && !(self.page == Page.clock && self.charging) && self.idle >= (self.page == Page.lock ? 10 : Options.chosen[Options.timeout] == 0 ? 30 : Options.chosen[Options.timeout] == 1 ? 45 : Options.chosen[Options.timeout] == 2 ? 60 : 120)) {
             if (self.page != Page.lock) { self.lock(); }
             self.dark = true;
         }
@@ -275,7 +276,7 @@ export global Deck {
         self.page == Page.clocks ? self.clock-menu.length : self.page == Page.minutes ? self.minutes.length :
         self.page == Page.timer || self.page == Page.stopwatch || self.page == Page.elapsed || self.page == Page.games ? 2 : self.page == Page.server ? (self.keep-all.total > 0 ? 3 : 2) :
         self.page == Page.music ? self.menu.length : self.page == Page.songs ? self.songs.length :
-        self.page == Page.loved ? self.loved.length : self.page == Page.radio ? self.stations.length + 1 : self.page == Page.tune ? self.found-stations.length :
+        self.page == Page.loved ? self.loved.length : self.page == Page.radio ? self.stations.length + 2 : self.page == Page.tune || self.page == Page.hindi ? self.found-stations.length :
         self.page == Page.alarm ? 2 : self.page == Page.wake ? 2 + self.own-stations + self.albums.length :
         self.page == Page.albums ? self.albums.length : self.page == Page.artists ? self.artists.length :
         self.page == Page.keep ? self.keep-answers.length :
@@ -289,6 +290,7 @@ export global Deck {
         self.tail = 0;
         self.curious = 0;
         if (page == Page.radio) { self.look(""); }
+        if (page == Page.hindi) { self.tune-query = ""; self.look("language:hindi"); }
         if (page == Page.wifi) { self.radio-text = ""; }
         if (page == Page.bluetooth) { self.radio-text = ""; self.forgetting = ""; }
         if (page == Page.server) { self.secret = ""; self.field = self.server == "" ? 0 : self.user == "" ? 1 : 2; if (self.server-state == 0) { self.server-text = ""; } }
@@ -309,7 +311,9 @@ export global Deck {
         self.notice = "";
         if (self.depth == 1) { self.left = 1; }
         if (self.depth == 12) { self.music-left = 12; }
-        self.depth = self.depth == 12 ? 0 : max(0, self.depth - 1);
+        // a station leads back to the stations
+        if (self.page == Page.now && self.live && self.trail[1] == Page.radio) { self.music-left = self.depth - 1; self.depth = self.left; }
+        else { self.depth = self.depth == 12 ? 0 : max(0, self.depth - 1); }
     }
     function open-entry(entry: Entry) {
         if (entry.page == Page.now) { self.show-playing(); }
@@ -510,7 +514,7 @@ export global Deck {
     function choose-row() {
         self.notice = "";
         // nothing in the list, nothing to open
-        if (self.count == 0 && (self.page == Page.songs || self.page == Page.albums || self.page == Page.artists || self.page == Page.loved || self.page == Page.tune || self.page == Page.search)) { return; }
+        if (self.count == 0 && (self.page == Page.songs || self.page == Page.albums || self.page == Page.artists || self.page == Page.loved || self.page == Page.tune || self.page == Page.hindi || self.page == Page.search)) { return; }
         if (self.page == Page.home) {
             // an app that is still open comes back where you left it
             if (self.trail[1] == self.apps[self.row].page) { self.depth = self.left; }
@@ -549,8 +553,9 @@ export global Deck {
         } else if (self.page == Page.music) { self.open-entry(self.menu[self.row]);
         } else if (self.page == Page.loved) { self.play-from(self.loved, self.row); self.open(Page.now, 0); }
         else if (self.page == Page.radio && self.row == 0) { self.open(Page.tune, 0); }
-        else if (self.page == Page.radio) { self.tune(false, self.row - 1); self.show-playing(); }
-        else if (self.page == Page.tune) { self.tune(true, self.row); self.show-playing(); }
+        else if (self.page == Page.radio && self.row == 1) { self.open(Page.hindi, 0); }
+        else if (self.page == Page.radio) { self.tune(false, self.row - 2); self.show-playing(); }
+        else if (self.page == Page.tune || self.page == Page.hindi) { self.tune(true, self.row); self.show-playing(); }
         else if (self.page == Page.alarm) { if (self.row == 0) { self.alarm-days = mod(self.alarm-days + 1, 3); } else { self.open(Page.wake, 0); } }
         else if (self.page == Page.wake) { self.wake-to(self.row); self.back(); }
         else if (self.page == Page.songs) { self.play-from(self.by-title, self.row); self.open(Page.now, 0); }
@@ -603,11 +608,12 @@ export global Deck {
     // --- the phone's own buttons
     // the screen is off, and locked
     in-out property <bool> dark;
+    // a finger, a lift or the cable: the lock screen shows, nothing more
+    public function wake() { self.idle = 0; self.dark = false; }
     public function unlock() { self.idle = 0; if (self.page == Page.lock) { self.back(); } }
     public function power() {
         self.idle = 0;
         if (self.ringing) { self.end-ringing(true); }
-        else if (self.lamp) { self.light-up(false); }
         else if (self.dark) { self.dark = false; } else { if (self.page != Page.lock) { self.lock(); } self.dark = true; }
     }
     public function louder(steps: int) {
@@ -619,7 +625,6 @@ export global Deck {
     public function home() {
         self.idle = 0;
         if (self.ringing) { self.end-ringing(false); }
-        else if (self.lamp) { self.light-up(false); }
         // first the lock screen, then in
         else if (self.dark) { self.dark = false; }
         else if (self.page == Page.lock) { self.unlock(); }
@@ -642,7 +647,7 @@ export global Deck {
         if (!self.active) { self.open(Page.music, 0); } else { self.open(Page.now, 0); }
     }
     public function home-held() {
-        if (self.ringing || self.lamp || self.page == Page.lock) { self.home(); }
+        if (self.ringing || self.page == Page.lock) { self.home(); }
         else if (self.setup) { self.home(); }
         else { self.idle = 0; self.show-playing(); }
     }

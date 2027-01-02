@@ -34,12 +34,16 @@ pub fn card(s: &Station) -> Value {
     json!({ "stationuuid": s.id, "name": s.name, "country": s.detail, "url_resolved": s.url, "favicon": s.picture, "codec": s.kind, "bitrate": s.speed / 125 })
 }
 
+/// "language:" and a language finds what is spoken and sung in it.
+pub const LANGUAGE: &str = "language:";
+
 /// Stations with these words in their name, then in their country or style. Without words: the ones most people listen to.
 fn find(words: &str) -> Option<Vec<Station>> {
     let agent = agent();
     LISTS.iter().find_map(|list| {
         let (mut all, mut seen, mut reached) = (vec![], HashSet::new(), false);
-        for by in if words.is_empty() { &["name"][..] } else { &["name", "country", "tag"] } {
+        let (words, ways) = match words.strip_prefix(LANGUAGE) { Some(l) => (l, &["language"][..]), None if words.is_empty() => (words, &["name"][..]), None => (words, &["name", "country", "tag"][..]) };
+        for by in ways {
             let answer = agent.get(format!("{list}/json/stations/search")).query(by, words).query("hidebroken", "true").query("order", "clickcount").query("reverse", "true").query("limit", "100").call();
             let Ok(found) = answer.and_then(|mut a| a.body_mut().with_config().limit(4 << 20).read_json::<Vec<Value>>()) else { continue };
             reached = true;

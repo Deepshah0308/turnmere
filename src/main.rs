@@ -6,6 +6,7 @@ mod keep;
 mod library;
 mod loved;
 mod radio;
+mod raise;
 mod server;
 mod share;
 mod torch;
@@ -594,6 +595,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // the popular ones stay for as long as the player runs
             if words.is_empty() && deck.get_stations().row_count() > deck.get_own_stations() as usize { return }
             deck.set_radio_note("Looking for stations…".into());
+            // not what the last search found
+            if words.starts_with(radio::LANGUAGE) { deck.set_found_stations(Default::default()) }
             let _ = look.send(words.trim().into());
         }
     });
@@ -696,7 +699,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let torch = RefCell::new(None::<torch::Torch>);
-    deck.on_shine(move |on| *torch.borrow_mut() = if on && phone { torch::Torch::light() } else { None });
+    deck.set_torch(phone && torch::Torch::there());
+    deck.on_shine(move |on| { let mut t = torch.borrow_mut(); *t = None; if on { *t = torch::Torch::light() } t.is_some() });
     deck.on_hold({
         let (app, sound) = (app.as_weak(), sound.clone());
         move |on| {
@@ -839,7 +843,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let app = app.unwrap();
             save(&app, &sound, &settings, &mut last);
             let deck = app.global::<Deck>();
-            let want = (deck.get_dark(), brightness(if deck.get_lamp() { 100 } else { deck.get_light() }));
+            let want = (deck.get_dark(), brightness(deck.get_light()));
             if let (Some(light), true) = (&light, shown != Some(want)) {
                 let result = fs::write(light.join("brightness"), want.1.to_string()).and_then(|_| fs::write(light.join("bl_power"), if want.0 { "4" } else { "0" }));
                 if let Err(e) = result { eprintln!("cannot set the screen light: {e}") }
@@ -855,6 +859,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let app = app.as_weak();
         let (mut ticks, began, mut counted) = (0u32, Instant::now(), 0);
         let mut minute = chrono::Local::now().naive_local();
+        let (sensor, mut raise, mut plugged) = (raise::Sensor::find(), raise::Raise::default(), None);
         // the connection broke during the song with the number `last`
         let (mut broken, mut last, mut warned) = (false, 0, false);
         // the size of the files, and of the saved songs
@@ -954,7 +959,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     News::Stations(words, found) => {
                         let page = words.is_empty();
                         // the answer to what was typed before
-                        if !page && words != deck.get_tune_query().trim() { continue }
+                        if !page && !words.starts_with(radio::LANGUAGE) && words != deck.get_tune_query().trim() { continue }
                         deck.set_radio_note(match &found { None => "Can't reach the list of stations. Is the Wi-Fi on?", Some(s) if s.is_empty() => "No station found", _ => "" }.into());
                         let mut dial = dial.borrow_mut();
                         if page { dial.popular = found.unwrap_or_default() } else { dial.found = found.unwrap_or_default() }
@@ -1075,7 +1080,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // the address is only right in this network
             if ticks % 8 == 0 && deck.get_share_at() != "" && share::address().is_none_or(|ip| deck.get_share_at() != format!("http://{ip}:{}", share::PORT)) { deck.invoke_share(false) }
             if ticks % 8 == 0 { deck.set_wifi(radio("wlan")); deck.set_bluetooth(if deck.get_outputs().row_count() > 1 { 2 } else { radio("bluetooth") }) }
-            if ticks % 40 == 0 {
+            if !deck.get_dark() { raise = raise::Raise::default() }
+            else if app.global::<Options>().get_chosen().row_data(app.global::<Options>().get_raise() as usize) == Some(1) {
+                if sensor.as_ref().and_then(|s| s.read()).is_some_and(|g| raise.look(g)) { deck.invoke_wake() }
+            }
+            // the cable went in or out
+            let cable = ticks % 4 == 0 && { let now = fs::read_to_string("/sys/class/power_supply/lightning/online").ok(); let new = plugged.as_ref().is_some_and(|p| *p != now); plugged = Some(now); new };
+            if cable { deck.invoke_wake() }
+            if ticks % 40 == 0 || cable {
                 if let Some(b) = &battery {
                     let read = |n: &str| fs::read_to_string(b.join(n)).unwrap_or_default().trim().to_string();
                     deck.set_battery(read("capacity").parse().unwrap_or(-1));

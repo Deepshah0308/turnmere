@@ -233,7 +233,14 @@ component LockScreen inherits Rectangle {
         Plain { x: 20px; y: 138px; width: 280px; height: 22px; horizontal-alignment: center; text: Deck.song.artist; color: #dfe5ee; font-size: 15px; }
         PlayButtons { x: 60px; y: 176px; all: true; }
     }
-    Plain { y: 516px; width: 100%; height: 24px; horizontal-alignment: center; text: Deck.alarm-text != "" ? Deck.alarm-text : "Press Home to open"; color: #dfe5ee; font-size: 14px; }
+    Plain { x: 80px; y: 500px; width: 160px; height: 22px; horizontal-alignment: center; text: Deck.alarm-text; color: #dfe5ee; font-size: 14px; }
+    Plain { x: 80px; y: 524px; width: 160px; height: 24px; horizontal-alignment: center; text: "Swipe up to open"; color: #dfe5ee; font-size: 14px; }
+    if Deck.torch: Rectangle {
+        x: 16px; y: 496px; width: 56px; height: 56px; border-radius: 28px; background: Deck.lamp ? #f6f8fc : #303948;
+        accessible-role: button; accessible-label: Deck.lamp ? "Flashlight, on" : "Flashlight, off"; accessible-action-default => { light.clicked(); }
+        Icon { width: 24px; height: 24px; grid: 24; line: Lines.torch; tint: Deck.lamp ? #10141c : #f6f8fc; }
+        light := TouchArea { clicked => { Deck.light-up(!Deck.lamp); } }
+    }
 }
 
 component Tile inherits Rectangle {
@@ -351,7 +358,8 @@ component ControlCenter inherits Rectangle {
     Tile { x: 164px; y: 44px; line: Lines.bluetooth; name: "Bluetooth"; on: Deck.bluetooth > 0; enabled: Deck.bluetooth >= 0;
         value: Deck.bluetooth == 2 ? "Connected" : Deck.bluetooth == 1 ? "On" : Deck.bluetooth == 0 ? "Off" : "Not available"; clicked => { Deck.idle = 0; Deck.radio(false, Deck.bluetooth == 0); } }
     Tile { x: 10px; y: 116px; line: Lines.moon; name: "Sleep timer"; on: Deck.sleep-left > 0; value: Deck.sleep-left > 0 ? ceil(Deck.sleep-left / 60) + " min left" : "Off"; clicked => { Deck.open(Page.choice, Options.sleep); } }
-    Tile { x: 164px; y: 116px; line: Lines.torch; grid: 24; name: "Flashlight"; on: Deck.lamp; value: "Off"; clicked => { Deck.back(); Deck.light-up(true); } }
+    if Deck.torch: Tile { x: 164px; y: 116px; line: Lines.torch; grid: 24; name: "Flashlight"; on: Deck.lamp; value: Deck.lamp ? "On" : "Off"; clicked => { Deck.light-up(!Deck.lamp); } }
+    if !Deck.torch: Tile { x: 164px; y: 116px; line: Lines.repeat; name: "Repeat"; on: Options.chosen[Options.repeat] > 0; value: Options.settings[Options.repeat].options[Options.chosen[Options.repeat]]; clicked => { Deck.repeat(); } }
     Level { x: 10px; y: 196px; line: Lines.sun; grid: 24; name: "Brightness"; least: 5; value: Deck.light; set(v) => { Deck.light = v; } }
     Level { x: 10px; y: 260px; line: Lines.sound; name: "Volume"; value: Deck.volume; set(v) => { Deck.volume = v; } }
     if Deck.active: Rectangle {
@@ -873,8 +881,6 @@ export component Turnmere inherits Window {
     changed looked-at => { root.searching(Deck.screen == Page.wifi, Deck.screen == Page.bluetooth); }
     property <bool> dark: Deck.dark;
     changed dark => { root.changed-something(); }
-    property <bool> lamp: Deck.lamp;
-    changed lamp => { root.changed-something(); }
     property <int> light: Deck.light;
     changed light => { root.changed-something(); }
 
@@ -968,10 +974,16 @@ export component Turnmere inherits Window {
     if Deck.screen == Page.storage: StoragePage { }
     if Deck.screen == Page.search: SearchPage { }
     if Deck.screen == Page.radio: radio := Long {
-        title: "Radio"; length: Deck.stations.length + 1;
+        title: "Radio"; length: Deck.stations.length + 2;
         MediaRow { y: 0; title: "Find a station"; detail: Deck.radio-note != "" ? Deck.radio-note : "By name, country or style"; icon: Deck.menu[4].line; on: pick7.pressed; end: "M8 5l5 5l-5 5"; pick7 := Pick { index: 0; } }
-        for k in 9: MediaRow { property <int> i: radio.first + k; property <Channel> channel: Deck.stations[self.i - 1]; visible: self.i > 0 && self.i < radio.length; y: self.i * 60px; title: self.channel.name; detail: self.channel.detail; icon: Lines.radio; grid: 24;
+        MediaRow { y: 60px; title: "Hindi & Bollywood"; detail: "Radio from India"; icon: Deck.menu[1].line; on: pick10.pressed; end: "M8 5l5 5l-5 5"; pick10 := Pick { index: 1; } }
+        for k in 9: MediaRow { property <int> i: radio.first + k; property <Channel> channel: Deck.stations[self.i - 2]; visible: self.i > 1 && self.i < radio.length; y: self.i * 60px; title: self.channel.name; detail: self.channel.detail; icon: Lines.radio; grid: 24;
             end: self.channel.loved ? Lines.heart : ""; on: pick8.pressed; pick8 := Pick { index: parent.i; } }
+    }
+    if Deck.screen == Page.hindi: hindi := Long {
+        title: "Hindi & Bollywood"; length: Deck.found-stations.length; empty: Deck.radio-note;
+        for k in 9: MediaRow { property <int> i: hindi.first + k; property <Channel> channel: Deck.found-stations[self.i]; visible: self.i < hindi.length; y: self.i * 60px; title: self.channel.name; detail: self.channel.detail; icon: Lines.radio; grid: 24;
+            end: self.channel.loved ? Lines.heart : ""; on: pick11.pressed; pick11 := Pick { index: parent.i; } }
     }
     if Deck.screen == Page.tune: TunePage { }
     if Deck.screen == Page.alarm: AlarmPage { }
@@ -1122,14 +1134,8 @@ export component Turnmere inherits Window {
         }
     }
     if Deck.ringing: Ringing { }
-    if Deck.lamp: Rectangle {
-        background: white;
-        accessible-role: button; accessible-label: "Flashlight off"; accessible-action-default => { Deck.light-up(false); }
-        TouchArea { clicked => { Deck.light-up(false); } }
-        Text { y: 500px; width: 100%; horizontal-alignment: center; text: "Tap to switch off"; color: #8a94a3; font-size: 15px; }
-    }
-    // a dark screen ignores fingers
-    if Deck.dark: TouchArea { }
+    // fingers wake a dark screen and do nothing else there
+    if Deck.dark: TouchArea { clicked => { if (Options.chosen[Options.touch] == 1) { Deck.wake(); } } }
     // each new step changes the value watched here, which starts the wait again
     hide-volume := Timer { interval: 1200ms; running: Deck.volume-shown; triggered => { Deck.volume-shown = false; } }
     property <int> volume: Deck.volume;

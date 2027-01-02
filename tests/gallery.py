@@ -49,7 +49,7 @@ screens = {
     "touch-live": ("now", 0, TOUCH + AIR + "Deck.live = true; Deck.loved-now = true;"), "now-live": ("now", 0, AIR + "Deck.live = true;"), "now-loved": ("now", 0, "Deck.loved-now = true;"),
     "loved": ("loved", 0, "Deck.loved = [0, 4, 5];"), "touch-loved": ("loved", 0, TOUCH + "Deck.loved = [0, 4, 5];"), "touch-loved-empty": ("loved", 0, TOUCH),
     "alarm": ("alarm", 0, 'Deck.alarm-on = true; Deck.alarm-days = 1; Deck.alarm-name = "An album with a really long name";'), "alarm-off": ("alarm", 0, "Deck.charging = true;"), "wake": ("wake", 0, AIR + "Deck.loved = [0, 4];"), "lock-alarm": ("lock", 0, "Deck.alarm-on = true;"),
-    "ringing": ("home", 0, "Deck.ringing = true;"), "lamp": ("home", 0, "Deck.lamp = true;"),
+    "ringing": ("home", 0, "Deck.ringing = true;"), "lock-light": ("lock", 0, "Deck.torch = true; Deck.lamp = true; Deck.alarm-on = true;"), "center-light": ("quick", 0, "Deck.torch = true;"), "hindi": ("hindi", 0, AIR + "Deck.found-stations = Deck.stations;"), "hindi-empty": ("hindi", 0, 'Deck.radio-note = "Looking for stations…";'),
     "games": ("games", 0, ""), "brick": ("game", 0, ""), "snake": ("game", 1, ""),
     "touch-songs-empty": ("songs", 0, TOUCH + "Deck.songs = []; Deck.by-title = []; Deck.current = -1;"),
     "touch-now-ears": ("now", 0, TOUCH + 'Deck.outputs = [{ name: "This phone" }, { name: "Studio headphones" }]; Deck.output = 1; Deck.volume = 70;'),

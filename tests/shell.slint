@@ -75,10 +75,12 @@ export component Check inherits Window {
         Deck.power(); Deck.start-ringing(); Deck.idle = 500; Deck.second(); root.m = root.m && Deck.ringing && !Deck.dark && Deck.page == Page.lock; Deck.power(); root.m = root.m && !Deck.ringing && !Deck.dark && Deck.snooze-left == 540;
         Deck.snooze-left = 1; Deck.second(); root.m = root.m && Deck.ringing; Deck.home(); root.m = root.m && !Deck.ringing && Deck.snooze-left == 0 && Deck.page == Page.lock; Deck.snooze-left = 9; Deck.switch-alarm(); root.m = root.m && Deck.snooze-left == 0 && !Deck.alarm-on; Deck.home();
         Deck.open(Page.alarm, 0); tap(0); root.m = root.m && Deck.alarm-days == 1; tap(1); root.m = root.m && Deck.page == Page.wake; tap(0); root.m = root.m && Deck.page == Page.alarm; Deck.home();
-        // the flashlight keeps the screen lit, and Home or Power only switch it off
-        Deck.light-up(true); Deck.idle = 500; Deck.second(); root.m = root.m && Deck.lamp && !Deck.dark; Deck.home(); root.m = root.m && !Deck.lamp; Deck.light-up(true); Deck.power(); root.m = root.m && !Deck.lamp && !Deck.dark;
+        // waking shows the lock screen only, which goes dark again soon; the light outlives the lock
+        Deck.power(); Deck.wake(); root.m = root.m && !Deck.dark && Deck.page == Page.lock; Deck.idle = 8; Deck.second(); root.m = root.m && !Deck.dark; Deck.second(); root.m = root.m && Deck.dark; Deck.home(); Deck.home();
         // favourites and the radio page; a song ends the radio
         Options.chosen[Options.style] = 1; Deck.open(Page.music, 0); Deck.open(Page.loved, 0); tap(0); root.m = root.m && Deck.page == Page.loved; Deck.home(); tap(3); root.m = root.m && Deck.page == Page.radio && !Deck.wheel; tap(0); root.m = root.m && Deck.page == Page.tune; Deck.type(20); root.m = root.m && Deck.tune-query == "a";
+        // a station leads back to its list
+        Deck.home(); Deck.depth = 0; tap(3); Deck.open(Page.radio, 0); Deck.open(Page.hindi, 0); Deck.live = true; Deck.show-playing(); root.m = root.m && Deck.page == Page.now; Deck.menu-pressed(); root.m = root.m && Deck.page == Page.hindi; Deck.menu-pressed(); root.m = root.m && Deck.page == Page.radio;
         Deck.live = true; Deck.play-from([1], 0); root.m = root.m && !Deck.live && Deck.active;
         debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j && root.k && root.l && root.m ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j, root.k, root.l, root.m);
     }
