@@ -17,22 +17,37 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"BlogPosting","headline":"How an old iPhone 5S became a music player","description":"The story of Turnmere: starting Linux on an iPhone 5S, building a player in Rust and Slint, and finding out how to switch on the camera flash without Apple.","datePublished":"2027-01-01","image":"https://deepshah0308.github.io/turnmere/screens.png","url":"https://deepshah0308.github.io/turnmere/blog.html","author":{"@type":"Person","name":"Deepshah0308","url":"https://github.com/Deepshah0308"}}
 </script>
+<link rel="preload" href="dm-sans-bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar"><nav class="wrap" aria-label="Main">
+  <a class="name" href="./" translate="no"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#80e4ce" stroke-width="7"/></svg>Turnmere</a>
+  <button class="menu" popovertarget="menu">Menu</button>
+  <ul id="menu" popover>
+    <li><a href="./#screens">Screens</a></li>
+    <li><a href="./#install">Install</a></li>
+    <li><a href="./#questions">Questions</a></li>
+    <li><a href="blog.html" aria-current="page">How it was made</a></li>
+    <li><a class="code" href="https://github.com/Deepshah0308/turnmere">GitHub</a></li>
+  </ul>
+</nav></header>
+<main id="main">
+<header class="scene title">
+  <svg class="far" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 70Q320-50 680 70T1600 30V300H0Z" fill="#b9395b"/><path d="M0 140Q320 30 680 140T1600 100V300H0Z" fill="#87204e"/></svg>
+  <div class="wrap"><h1>How an old iPhone&nbsp;5S became a music player</h1><p><time datetime="2027-01-01">1 January 2027</time></p></div>
+  <svg class="near" viewBox="0 0 1600 130" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40Q320-36 680 40T1600 16V130H0Z" fill="#531945"/><path d="M0 74Q320 10 680 74T1600 50V130H0Z" fill="#251733"/><path d="M0 108Q320 60 680 108T1600 88V130H0Z" fill="#10141c"/></svg>
+</header>
 <article>
-<p><a href="./">Turnmere</a></p>
-<h1>How an old iPhone 5S became a music player</h1>
-<p class="by">1 January 2027</p>
 
 <p>I had an iPhone 5S that gets no more updates. Apps stop opening on a phone like that, but the screen, the speaker, the Wi-Fi and the buttons are still fine. So I wanted it to do one thing well: play music, as if Apple had designed the whole system for only that.</p>
 <p>The result is <a href="https://github.com/Deepshah0308/turnmere">Turnmere</a>, a free player that replaces everything you see on the phone. I made it together with Claude Code, an AI that writes and runs code. I decided what it should be, pressed the buttons and listened. It wrote the code, tested it on the phone over the cable, and was told when something was wrong. That happened a lot.</p>
 
-<div class="row">
-<figure><img src="home.png" width="320" height="568" alt="Home screen with Music, Clock, Settings and Radio"><figcaption>Home</figcaption></figure>
-<figure><img src="touch-now.png" width="320" height="568" alt="The player with a large cover"><figcaption>Playing by touch</figcaption></figure>
-<figure><img src="now.png" width="320" height="568" alt="The player with a click wheel"><figcaption>Or with a wheel</figcaption></figure>
+<div class="three">
+<figure><img src="home.webp" loading="lazy" width="320" height="568" alt="Home screen with Music, Clock, Settings and Radio"><figcaption>Home</figcaption></figure>
+<figure><img src="touch-now.webp" loading="lazy" width="320" height="568" alt="The player with a large cover"><figcaption>Playing by touch</figcaption></figure>
+<figure><img src="now.webp" loading="lazy" width="320" height="568" alt="The player with a click wheel"><figcaption>Or with a wheel</figcaption></figure>
 </div>
 
 <h2>Getting in</h2>
@@ -62,7 +77,7 @@
 <p>Apple's own description of the hardware lists a pin called <code>torch_enable</code>. Switching it on did nothing. The first answer I got was a white screen as a lamp, which is not what I meant.</p>
 <p>A circuit diagram of the phone explained it. That pin only wakes the chip that drives the light. The chip's input for steady light is not connected to anything, so it has to be told over two thin wires that belong to the camera, and Linux has no driver for those.</p>
 <p>So the player now speaks to it by hand, switching two pins up and down in the right rhythm. We first only asked the chip for its contents. It answered with <code>11 e0 a4 20 42 7f 7f 7f</code>, which fits a chip that Linux has known for years from other devices, the LM3646. From there it was four short messages: off, how bright, half for the cool light and half for the warm one, on.</p>
-<figure style="max-width:16rem"><img src="lock.png" width="320" height="568" alt="Lock screen with the flashlight switched on"><figcaption>Bottom left: a real flashlight.</figcaption></figure>
+<figure class="one"><img src="lock.webp" loading="lazy" width="320" height="568" alt="Lock screen with the flashlight switched on"><figcaption>Bottom left: a real flashlight.</figcaption></figure>
 
 <h2>Radio, and Vividh Bharati</h2>
 <p>I also wanted radio with Bollywood songs. The free list of <a href="https://www.radio-browser.info">radio-browser.info</a> has thousands of stations, and most send one endless MP3. All India Radio, with its station Vividh Bharati, sends short pieces with a list that keeps changing. The player now collects those pieces, takes the sound out of them and joins them again.</p>
@@ -83,6 +98,7 @@
 <p>If you have an iPhone 5S in a drawer, <a href="./#install">here is how to install it</a>. You need a computer with Linux, and it is at your own risk. Without the phone, the same player runs in a window. Tell us <a href="https://github.com/Deepshah0308/turnmere/issues">how it went</a>, also when it did not work.</p>
 </article>
 </main>
-<footer>Turnmere is free software under the GNU GPL 3. It is not made or approved by Apple. iPhone and iOS are trademarks of Apple Inc.</footer>
+<footer><div class="wrap"><p>Turnmere is free software under the GNU GPL 3. It is not made or approved by Apple. iPhone and iOS are trademarks of Apple Inc.</p></div></footer>
+<script src="site.js"></script>
 </body>
 </html>

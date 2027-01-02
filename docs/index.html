@@ -17,45 +17,69 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Turnmere","description":"Custom OS setup that turns an old iPhone 5S into a music player with a click wheel, Jellyfin, internet radio and local songs.","codeRepository":"https://github.com/Deepshah0308/turnmere","programmingLanguage":"Rust","license":"https://www.gnu.org/licenses/gpl-3.0.html","url":"https://deepshah0308.github.io/turnmere/"}
 </script>
+<link rel="preload" href="dm-sans-bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-<section class="top">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar"><nav class="wrap" aria-label="Main">
+  <a class="name" href="./" translate="no"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#80e4ce" stroke-width="7"/></svg>Turnmere</a>
+  <button class="menu" popovertarget="menu">Menu</button>
+  <ul id="menu" popover>
+    <li><a href="#screens">Screens</a></li>
+    <li><a href="#install">Install</a></li>
+    <li><a href="#questions">Questions</a></li>
+    <li><a href="blog.html">How it was made</a></li>
+    <li><a class="code" href="https://github.com/Deepshah0308/turnmere">GitHub</a></li>
+  </ul>
+</nav></header>
+<main id="main">
+<section class="scene hero">
+  <svg class="far" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 70Q320-50 680 70T1600 30V300H0Z" fill="#b9395b"/><path d="M0 140Q320 30 680 140T1600 100V300H0Z" fill="#87204e"/></svg>
+  <div class="wrap">
+    <div class="words">
+      <h1>Bring your old iPhone&nbsp;5S back from the grave</h1>
+      <p>Turnmere is a free custom OS setup that turns it into a music player. It plays your Jellyfin library, internet radio and your own songs, by touch or with a click wheel, and wakes you in the morning. iOS stays.</p>
+      <div class="go"><a href="#install">Revive your iPhone</a><a href="#screens">Turn the wheel</a></div>
+    </div>
+    <div class="stand">
+      <div class="sun"></div>
+      <svg class="glint" viewBox="0 0 90 50" aria-hidden="true" fill="#ffab77"><rect width="90" height="4" rx="2"/><rect x="10" y="15" width="70" height="4" rx="2"/><rect x="22" y="30" width="46" height="4" rx="2"/><rect x="34" y="45" width="22" height="4" rx="2"/></svg>
+      <div class="phone"><img src="now.webp" width="320" height="568" fetchpriority="high" alt="The player on an iPhone 5S: album cover, song name and a large click wheel below"></div>
+    </div>
+  </div>
+  <svg class="near" viewBox="0 0 1600 130" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40Q320-36 680 40T1600 16V130H0Z" fill="#531945"/><path d="M0 74Q320 10 680 74T1600 50V130H0Z" fill="#251733"/><path d="M0 108Q320 60 680 108T1600 88V130H0Z" fill="#10141c"/></svg>
+</section>
+
+<section class="part wrap" id="screens">
+  <div class="intro">
+    <h2>A phone with one job</h2>
+    <p class="lead">No more iOS updates, and apps that no longer open. The screen, the speaker and the Wi-Fi still work, though, and that is all a music player needs.</p>
+  </div>
+  <div class="shots">
+    <figure><img src="home.webp" loading="lazy" width="320" height="568" alt="Home screen with Music, Clock, Settings and Radio"><figcaption><b>Home</b>Home has four things on it, and that is enough.</figcaption></figure>
+    <figure><img src="songs.webp" loading="lazy" width="320" height="568" alt="List of songs with covers above the click wheel"><figcaption><b>Songs</b>Turn the wheel to go through songs, albums and artists.</figcaption></figure>
+    <figure><img src="touch-now.webp" loading="lazy" width="320" height="568" alt="Player without the wheel, with a large cover and playback buttons"><figcaption><b>Player by touch</b>Or switch the wheel off and use the whole screen.</figcaption></figure>
+    <figure><img src="radio.webp" loading="lazy" width="320" height="568" alt="Radio page with a search, a page for Hindi and Bollywood stations, and popular stations"><figcaption><b>Radio</b>Internet radio without an account, with a page for Hindi and Bollywood stations.</figcaption></figure>
+    <figure><img src="alarm.webp" loading="lazy" width="320" height="568" alt="Alarm page with the time, the days and the music to wake up to"><figcaption><b>Alarm</b>An alarm that plays your favourites, an album or a station.</figcaption></figure>
+    <figure><img src="wifi.webp" loading="lazy" width="320" height="568" alt="Wi-Fi settings with a list of networks"><figcaption><b>Wi-Fi</b>Join Wi-Fi on the phone and sign in to your Jellyfin server.</figcaption></figure>
+    <figure><img src="lock.webp" loading="lazy" width="320" height="568" alt="Lock screen with the time, the song, and the flashlight switched on"><figcaption><b>Lock screen</b>Tap it or pick it up to wake it. The flashlight is the real one.</figcaption></figure>
+  </div>
+</section>
+
+<section class="part wrap side">
+  <h2>Your iPhone is not wiped</h2>
   <div>
-    <h1>Bring your old iPhone 5S back from the grave</h1>
-    <p>Turnmere is a free custom OS setup that turns it into a music player. It plays your Jellyfin library, internet radio and your own songs, by touch or with a click wheel, and wakes you in the morning. iOS stays.</p>
-    <div class="go"><a href="#install">Revive your iPhone</a><a href="https://github.com/Deepshah0308/turnmere">See the code on GitHub</a><a href="blog.html">Read how it was made</a></div>
-  </div>
-  <div class="phone"><img src="now.png" width="320" height="568" alt="The player on an iPhone 5S: album cover, song name and a large click wheel below"></div>
-</section>
-
-<section>
-  <h2>A phone with one job</h2>
-  <p>No more iOS updates, and apps that no longer open. The screen, the speaker and the Wi-Fi still work, though, and that is all a music player needs.</p>
-  <div class="row">
-    <figure><img src="songs.png" width="320" height="568" alt="List of songs with covers above the click wheel"><figcaption>Turn the wheel to go through songs, albums and artists.</figcaption></figure>
-    <figure><img src="touch-now.png" width="320" height="568" alt="Player without the wheel, with a large cover and playback buttons"><figcaption>Or switch the wheel off and use the whole screen.</figcaption></figure>
-    <figure><img src="wifi.png" width="320" height="568" alt="Wi-Fi settings with a list of networks"><figcaption>Join Wi-Fi on the phone and sign in to your Jellyfin server.</figcaption></figure>
-    <figure><img src="home.png" width="320" height="568" alt="Home screen with Music, Clock, Settings and Radio"><figcaption>Home has four things on it, and that is enough.</figcaption></figure>
-    <figure><img src="radio.png" width="320" height="568" alt="Radio page with a search, a page for Hindi and Bollywood stations, and popular stations"><figcaption>Internet radio without an account, with a page for Hindi and Bollywood stations.</figcaption></figure>
-    <figure><img src="alarm.png" width="320" height="568" alt="Alarm page with the time, the days and the music to wake up to"><figcaption>An alarm that plays your favourites, an album or a station.</figcaption></figure>
-    <figure><img src="lock.png" width="320" height="568" alt="Lock screen with the time, the song, and the flashlight switched on"><figcaption>Tap it or pick it up to wake it. The flashlight is the real one.</figcaption></figure>
-  </div>
-</section>
-
-<section>
-  <div class="safe">
-    <h2>Your iPhone is not wiped</h2>
     <p>At first, everything runs in the phone's memory. Hold Power and Home until it restarts, and iOS is back with your photos and apps.</p>
     <p>That also means the player is gone after a restart. You then start it again from a computer with the cable, and sign in again. You can also give Turnmere its own part of the storage next to iOS, so that songs and settings stay. That is new and tested on one 16 GB iPhone 5S. After the phone was fully off, it still needs the computer.</p>
   </div>
 </section>
 
-<section id="install">
+<section class="part wrap side" id="install">
   <h2>How to install it</h2>
+  <div>
   <p>You need an iPhone 5S, a USB-A to Lightning cable and a computer with 64-bit Linux. Make a backup of the phone first. You do this at your own risk.</p>
-  <ol>
+  <ol class="steps">
     <li>Install <a href="https://github.com/OrchardLinux/orchard">Orchard Linux</a> on the computer. It is the project that makes Linux start on iPhones, and Turnmere runs on top of it.</li>
     <li>Get Turnmere and build it. The first time takes a while.
 <pre><code>git clone https://github.com/Deepshah0308/turnmere
@@ -68,10 +92,12 @@ tools/build-phone.sh</code></pre></li>
 <pre><code>phone/install.sh</code></pre></li>
   </ol>
   <p>The <a href="https://github.com/Deepshah0308/turnmere#readme">README</a> has the details. No iPhone 5S at hand? The same screens run in a window on your computer.</p>
+  </div>
 </section>
 
-<section>
+<section class="part wrap side" id="questions">
   <h2>Questions</h2>
+  <div>
   <details><summary>Can I install a custom OS on an iPhone?</summary><p>On an iPhone 5S, yes. Its chip has a weakness in the start-up code, called checkm8, that Apple cannot fix with an update. It lets a computer start another system over the cable.</p></details>
   <details><summary>Does it work on an iPhone 6, 7, 8 or X?</summary><p>No. Turnmere is made for the iPhone 5S only. Orchard Linux lists which other devices it can start.</p></details>
   <details><summary>Will I lose my photos and apps?</summary><p>Not when it runs from memory: then it does not write to the phone's storage. The lasting install makes iOS's part smaller first, and that can go wrong. Make a backup in both cases, as with anything that changes how a phone starts.</p></details>
@@ -79,13 +105,18 @@ tools/build-phone.sh</code></pre></li>
   <details><summary>Is it a jailbreak?</summary><p>No. A jailbreak changes iOS. This starts a small Linux instead of iOS, until the next restart.</p></details>
   <details><summary>My phone is iCloud locked. Does this unlock it?</summary><p>No, and it is not meant for that. Use it on a phone that is yours.</p></details>
   <details><summary>What else can I do with an old iPhone?</summary><p>The code is open. Turnmere is a full-screen program in Rust and Slint, so you can change it into something else, such as a clock or a remote control.</p></details>
+  </div>
 </section>
 
-<section>
+<section class="part wrap side">
   <h2>Help bring more phones back</h2>
+  <div>
   <p>Tried it on your iPhone 5S? <a href="https://github.com/Deepshah0308/turnmere/issues">Tell us how it went</a>, also when it did not work. Reports from models other than the A1530 help most.</p>
+  </div>
 </section>
+
 </main>
-<footer>Turnmere is free software under the GNU GPL 3. It is not made or approved by Apple. iPhone and iOS are trademarks of Apple Inc.</footer>
+<footer><div class="wrap"><p>Turnmere is free software under the GNU GPL 3. It is not made or approved by Apple. iPhone and iOS are trademarks of Apple Inc.</p></div></footer>
+<script src="site.js"></script>
 </body>
 </html>
