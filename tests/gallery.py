@@ -14,6 +14,7 @@ NEAR = """Deck.wifi-name = "Home"; Deck.networks = [{ name: "Home", bars: 3, loc
 TOUCH = "Options.chosen[Options.style] = 1; "
 # names as real headphones have them: the longer ones have to fit too
 EARS = """Deck.outputs = [{ name: "This phone", line: "M3 17V4Q3 2 5 2H15Q17 2 17 4V17Q17 19 15 19H5Q3 19 3 17ZM8 16H12" }, { name: "Powerbeats Pro", line: "M3 13V10A7 7 0 0 1 17 10V13M3 12H6V18H4Q3 18 3 17ZM17 12H14V18H16Q17 18 17 17Z" }, { name: "A headset with a really long product name", line: "M3 13V10A7 7 0 0 1 17 10V13M3 12H6V18H4Q3 18 3 17ZM17 12H14V18H16Q17 18 17 17Z" }]; """
+AIR = 'Deck.stations = [{ name: "Harbour FM", detail: "Norway · jazz", loved: true }, { name: "A station with a really long name indeed", detail: "A country with a long name · experimental" }, { name: "Night Line", detail: "Ireland · talk" }]; Deck.own-stations = 1; Deck.on-air = { name: "Harbour FM", artist: "Norway · jazz", top: #204050, bottom: #10141c, accent: #80e4ce }; '
 ROOM = 'Deck.room-free = "2.9 GB"; Deck.room-total = "4.1 GB"; Deck.room-used = 0.3; Deck.songs-size = "212 songs, 1.1 GB"; '
 # name: page, what it is about, anything else to set
 screens = {
@@ -44,12 +45,17 @@ screens = {
     **{n: ("keep", 0, TOUCH + ROOM + f"Deck.keeps = [{{ total: 3, saved: {s}, waiting: {w} }}];" + m) for n, s, w, m in (("keep", 0, 0, ""), ("keep-busy", 1, 2, "Deck.keep-trouble = \"Can't reach the server. Trying again…\";"), ("keep-part", 1, 0, 'Deck.keep-trouble = "There is not enough room on the phone.";'), ("keep-done", 3, 0, ""))},
     "album-keep": ("album", 0, "Deck.keeps = [{ total: 3, saved: 1 }]; Deck.rows[13] = 4;"), "touch-album-keep": ("album", 0, TOUCH + "Deck.keeps = [{ total: 3 }];"), "touch-album-kept": ("album", 0, TOUCH + "Deck.keeps = [{ total: 3, saved: 3 }];"),
     "server-keep": ("server", 0, 'Deck.keep-all = { total: 412, saved: 30 }; Deck.server-state = 2; Deck.server-text = "Signed in to music.example.org as ann.\\n\\n412 songs.";'),
+    "radio": ("radio", 0, AIR), "radio-empty": ("radio", 0, 'Deck.radio-note = "Looking for stations…";'), "tune": ("tune", 0, AIR + 'Deck.tune-query = "jazz"; Deck.found-stations = Deck.stations;'), "tune-none": ("tune", 0, 'Deck.tune-query = "qwx"; Deck.radio-note = "Can\'t reach the list of stations. Is the Wi-Fi on?";'),
+    "touch-live": ("now", 0, TOUCH + AIR + "Deck.live = true; Deck.loved-now = true;"), "now-live": ("now", 0, AIR + "Deck.live = true;"), "now-loved": ("now", 0, "Deck.loved-now = true;"),
+    "loved": ("loved", 0, "Deck.loved = [0, 4, 5];"), "touch-loved": ("loved", 0, TOUCH + "Deck.loved = [0, 4, 5];"), "touch-loved-empty": ("loved", 0, TOUCH),
+    "alarm": ("alarm", 0, 'Deck.alarm-on = true; Deck.alarm-days = 1; Deck.alarm-name = "An album with a really long name";'), "alarm-off": ("alarm", 0, "Deck.charging = true;"), "wake": ("wake", 0, AIR + "Deck.loved = [0, 4];"), "lock-alarm": ("lock", 0, "Deck.alarm-on = true;"),
+    "ringing": ("home", 0, "Deck.ringing = true;"), "lamp": ("home", 0, "Deck.lamp = true;"),
     "games": ("games", 0, ""), "brick": ("game", 0, ""), "snake": ("game", 1, ""),
     "touch-songs-empty": ("songs", 0, TOUCH + "Deck.songs = []; Deck.by-title = []; Deck.current = -1;"),
     "touch-now-ears": ("now", 0, TOUCH + 'Deck.outputs = [{ name: "This phone" }, { name: "Studio headphones" }]; Deck.output = 1; Deck.volume = 70;'),
     "touch-now-long": ("now", 0, TOUCH + "Deck.current = 3;"),
 }
-wheel = ("music", "songs", "albums", "album", "artists", "artist", "now", "search")
+wheel = ("music", "songs", "albums", "album", "artists", "artist", "now", "search", "loved")
 songs = """
  Deck.albums = [{ name: "Low Tide", artist: "The Marlows", cover: %s, songs: [0, 1, 2], top: #204050, bottom: #10141c, accent: #80e4ce },
   { name: "An album with a really long name", artist: "Somebody and the Long Names Orchestra", cover: %s, songs: [3], top: #503820, bottom: #1c1410, accent: #ffd080 },

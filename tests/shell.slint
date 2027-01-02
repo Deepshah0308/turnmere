@@ -3,7 +3,7 @@ import { Deck, Page } from "../ui/store.slint";
 import { Options } from "../ui/options.slint";
 import { Songs } from "songs.slint";
 export component Check inherits Window {
-    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h; property <bool> i; property <bool> j; property <bool> k; property <bool> l;
+    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h; property <bool> i; property <bool> j; property <bool> k; property <bool> l; property <bool> m;
     data := Songs { }
     function tap(row: int) { Deck.rows[Deck.depth] = row; Deck.select(); }
     init => {
@@ -70,6 +70,16 @@ export component Check inherits Window {
         Deck.home(); Deck.open(Page.settings, 0); tap(5); tap(1); root.l = root.l && Deck.page == Page.keep && Deck.keep-what(1) == 2; tap(0); root.l = root.l && Deck.page == Page.server && Deck.server-state == 2;
         // seven taps on About, not fewer
         Deck.open(Page.note, Options.about); Deck.wonder(); Deck.wonder(); Deck.wonder(); Deck.wonder(); Deck.wonder(); Deck.wonder(); root.l = root.l && Deck.page == Page.note; Deck.wonder(); root.l = root.l && Deck.page == Page.games; tap(1); root.l = root.l && Deck.page == Page.game && Deck.subject == 1;
-        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j && root.k && root.l ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j, root.k, root.l);
+        // the alarm: it wraps around midnight, rings over a dark and locked phone, Power snoozes, Home stops it; switching it off ends a snooze
+        Deck.home(); Options.chosen[Options.format] = 0; Deck.alarm-at = 5; Deck.move-alarm(-60); root.m = Deck.alarm-at == 1385 && Deck.alarm-on && Deck.clock(1385) == "23:05" && Deck.clock(65) == "01:05"; Options.chosen[Options.format] = 1; root.m = root.m && Deck.clock(0) == "12:00 AM" && Deck.clock(725) == "12:05 PM" && Deck.clock(1385) == "11:05 PM";
+        Deck.power(); Deck.start-ringing(); Deck.idle = 500; Deck.second(); root.m = root.m && Deck.ringing && !Deck.dark && Deck.page == Page.lock; Deck.power(); root.m = root.m && !Deck.ringing && !Deck.dark && Deck.snooze-left == 540;
+        Deck.snooze-left = 1; Deck.second(); root.m = root.m && Deck.ringing; Deck.home(); root.m = root.m && !Deck.ringing && Deck.snooze-left == 0 && Deck.page == Page.lock; Deck.snooze-left = 9; Deck.switch-alarm(); root.m = root.m && Deck.snooze-left == 0 && !Deck.alarm-on; Deck.home();
+        Deck.open(Page.alarm, 0); tap(0); root.m = root.m && Deck.alarm-days == 1; tap(1); root.m = root.m && Deck.page == Page.wake; tap(0); root.m = root.m && Deck.page == Page.alarm; Deck.home();
+        // the flashlight keeps the screen lit, and Home or Power only switch it off
+        Deck.light-up(true); Deck.idle = 500; Deck.second(); root.m = root.m && Deck.lamp && !Deck.dark; Deck.home(); root.m = root.m && !Deck.lamp; Deck.light-up(true); Deck.power(); root.m = root.m && !Deck.lamp && !Deck.dark;
+        // favourites and the radio page; a song ends the radio
+        Options.chosen[Options.style] = 1; Deck.open(Page.music, 0); Deck.open(Page.loved, 0); tap(0); root.m = root.m && Deck.page == Page.loved; Deck.home(); tap(3); root.m = root.m && Deck.page == Page.radio && !Deck.wheel; tap(0); root.m = root.m && Deck.page == Page.tune; Deck.type(20); root.m = root.m && Deck.tune-query == "a";
+        Deck.live = true; Deck.play-from([1], 0); root.m = root.m && !Deck.live && Deck.active;
+        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j && root.k && root.l && root.m ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j, root.k, root.l, root.m);
     }
 }

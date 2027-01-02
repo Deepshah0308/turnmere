@@ -2,7 +2,7 @@
 use crate::{jellyfin::{Server, Trouble}, library::{self, Found, SMALL}, News};
 use std::{collections::HashSet, fs, io::Write, os::unix::fs::OpenOptionsExt, path::{Path, PathBuf}, sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError}, time::Duration};
 
-pub enum Ask { In { base: String, name: String, password: String }, Out }
+pub enum Ask { In { base: String, name: String, password: String }, Out, /** a song got a heart, or lost it */ Love(String, bool) }
 
 fn load(file: &Path) -> Option<Server> {
     let text = fs::read_to_string(file).ok()?;
@@ -42,6 +42,12 @@ pub fn run(file: PathBuf, asked: Receiver<Ask>, news: Sender<News>) {
                         Err(t) => news.send(News::Signed(None, t.text().into())),
                     }
                 }
+                Ok(Ask::Love(song, on)) => match server.as_ref().map(|s| s.love(&song, on)) {
+                    // a song the server does not have any more needs no heart
+                    Some(Ok(()) | Err(Trouble::Strange)) => news.send(News::Told(song, on)),
+                    // later: whoever asked keeps it in mind
+                    _ => continue,
+                },
                 Ok(Ask::Out) => {
                     let _ = fs::remove_file(&file);
                     covers.clear();

@@ -32,9 +32,12 @@ Restarting into another system uses a known weakness in the phone's start-up cod
 - Add songs from the browser of any computer or phone in your Wi-Fi
 - Jellyfin: sign in on the phone, songs start while they are still loading
 - Save albums from Jellyfin on the phone, to play them without Wi-Fi
+- Favourites: a heart on what plays. Jellyfin gets it too
+- Internet radio, without an account
+- An alarm that wakes you with your songs, an album or a station
 - MP3, FLAC, OGG, M4A (AAC and Apple Lossless) and WAV. Jellyfin converts anything else to MP3
 - Lock screen with playback buttons, control center, light and dark theme
-- Sleep timer, timer, stopwatch and a charging clock
+- Sleep timer, timer, stopwatch, a charging clock and a flashlight
 
 ## Try it on your computer
 
@@ -116,6 +119,13 @@ This gives Turnmere its own part of the storage, so that songs, settings, sign-i
 
 From then on `phone/start-linux.sh` is all you need after the phone was off. iOS's part is locked while Turnmere runs. Only the part with the name Turnmere is written to.
 
+## Alarm and radio
+
+- The alarm is in Clock. It sounds from the phone itself, also when headphones are connected, and gets louder in a minute. If the music you chose does not play within 12 seconds, a tone does. Power or a volume button snoozes, Home stops it.
+- The alarm only works while the phone is on and runs Turnmere. Leave it on its charger, and try it once before you rely on it.
+- The stations come from the free list of [radio-browser.info](https://www.radio-browser.info). The player plays MP3 and AAC stations.
+- The flashlight is in the control center. It lights the whole screen, and on the iPhone 5S with the board n53 also tries the light beside the camera.
+
 ## Jellyfin
 
 On the phone, open Settings, Jellyfin. Type the address of your server, your user name and your password.
@@ -149,7 +159,7 @@ Turn on pairing mode on the headphones. On the phone, open Settings, Bluetooth, 
 | Folder | What is in it |
 | --- | --- |
 | `ui/` | The screens. `store.slint` knows what plays and where you are, `main.slint` draws it |
-| `src/` | The program around it: `main.rs` sound and time, `library.rs` songs, `jellyfin.rs` and `server.rs` the server, `wifi.rs` and `bluetooth.rs` the radios, `share.rs` and `share.html` adding music from a browser |
+| `src/` | The program around it: `main.rs` sound and time, `library.rs` songs, `jellyfin.rs` and `server.rs` the server, `wifi.rs` and `bluetooth.rs` the radios, `share.rs` and `share.html` adding music from a browser, `keep.rs` saved songs, `loved.rs` favourites, `radio.rs` stations, `alarm.rs` and `torch.rs` what they say |
 | `docs/` | The web page |
 | `phone/` | Scripts for the phone. `begin.sh` runs there first, `start-player.sh` after it |
 | `tools/` | The builds. `make-boot.sh` makes what the phone starts with, and the logo |

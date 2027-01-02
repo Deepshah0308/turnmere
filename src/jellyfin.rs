@@ -46,7 +46,7 @@ fn agent() -> ureq::Agent {
         .build().into()
 }
 
-fn id(v: &Value) -> Option<String> {
+pub fn id(v: &Value) -> Option<String> {
     // ids go into addresses, so nothing but letters, digits and dashes
     v.as_str().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).map(Into::into)
 }
@@ -80,7 +80,7 @@ impl Server {
         const PAGE: usize = 1000;
         let mut all = vec![];
         loop {
-            let path = format!("/Items?userId={}&includeItemTypes=Audio&recursive=true&enableUserData=false&enableImages=true&imageTypeLimit=1&enableImageTypes=Primary&sortBy=Album,ParentIndexNumber,IndexNumber,SortName&startIndex={}&limit={PAGE}", self.user, all.len());
+            let path = format!("/Items?userId={}&includeItemTypes=Audio&recursive=true&enableUserData=true&enableImages=true&imageTypeLimit=1&enableImageTypes=Primary&sortBy=Album,ParentIndexNumber,IndexNumber,SortName&startIndex={}&limit={PAGE}", self.user, all.len());
             let answer: Value = self.get(&path)?.body_mut().with_config().limit(64 << 20).read_json()?;
             let items = answer["Items"].as_array().ok_or(Trouble::Strange)?;
             all.extend(items.iter().filter_map(song));
@@ -93,6 +93,13 @@ impl Server {
     pub fn cover(&self, album: &str, size: u32) -> Option<Vec<u8>> {
         self.get(&format!("/Items/{album}/Images/Primary?fillWidth={size}&fillHeight={size}&quality=88&format=Jpg")).ok()?
             .body_mut().with_config().limit(8 << 20).read_to_vec().ok()
+    }
+
+    /// Gives a song a heart, or takes it away.
+    pub fn love(&self, song: &str, on: bool) -> Result<(), Trouble> {
+        // the second address is the one older servers know
+        let ask = |path: String| { let url = format!("{}{path}", self.base); if on { self.agent.post(url).header("Authorization", self.card()).send_empty() } else { self.agent.delete(url).header("Authorization", self.card()).call() } };
+        match ask(format!("/UserFavoriteItems/{song}?userId={}", self.user)) { Err(ureq::Error::StatusCode(404 | 405)) => ask(format!("/Users/{}/FavoriteItems/{song}", self.user)), r => r }.map(|_| ()).map_err(Trouble::from)
     }
 
     /// Starts to fetch a song, and tells how long it is if the server does. `converted` asks for MP3, for the kinds this player cannot read itself.
@@ -132,6 +139,7 @@ pub fn song(v: &Value) -> Option<Found> {
         // without a picture there is nothing to fetch, but the songs still belong together
         picture: v["AlbumPrimaryImageTag"].is_string(),
         group: album.unwrap_or_default(),
+        loved: v["UserData"]["IsFavorite"] == true,
         artist,
     })
 }
@@ -293,6 +301,13 @@ pub(crate) mod tests {
         assert_eq!(Server::sign_in(&at, "ann", "wrong", "d1").unwrap_err(), Trouble::Refused);
         assert_eq!(Server::sign_in(&at, "ann", "x", "d1").unwrap_err(), Trouble::Strange);
         assert_eq!(Server::sign_in("http://127.0.0.1:9", "ann", "x", "d1").unwrap_err(), Trouble::Unreachable);
+    }
+
+    #[test]
+    fn hearts_reach_new_and_old_servers() {
+        let at = pretend(vec![("200 OK", "{}".into()), ("404 Not Found", String::new()), ("200 OK", "{}".into()), ("404 Not Found", String::new()), ("404 Not Found", String::new())]);
+        let server = Server::new(at, "ann".into(), "u1".into(), "k1".into(), "d1".into());
+        assert_eq!((server.love("s1", true), server.love("s1", false), server.love("gone", true)), (Ok(()), Ok(()), Err(Trouble::Strange)));
     }
 
     /// Against Jellyfin's public demo server: cargo test -- --ignored

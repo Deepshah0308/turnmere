@@ -22,6 +22,8 @@ pub struct Found {
     pub group: String,
     /// the server has a picture of the album
     pub picture: bool,
+    /// a favourite on the server
+    pub loved: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -93,6 +95,11 @@ pub fn listing(folder: &Path) -> Listing {
     out
 }
 
+/// Small pictures look bad as a cover.
+pub fn large_enough(data: &[u8]) -> bool {
+    image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok()).is_some_and(|(w, h)| w.min(h) >= 120)
+}
+
 /// Without a readable picture it draws one from the name.
 pub fn cover(data: Option<&[u8]>, name: &str, size: u32) -> Cover {
     let decoded = data.and_then(|d| {
@@ -150,6 +157,7 @@ pub fn scan(files: &Listing) -> Vec<Found> {
             source: Source::File(path.clone()),
             group: String::new(),
             picture: false,
+            loved: false,
             artist,
         });
     }
@@ -236,7 +244,7 @@ mod tests {
         let made = cover(picture(&dir.join("1.wav")).as_deref(), "Blue", SMALL);
         std::fs::remove_dir_all(&dir).unwrap();
         // the same album on a server stays apart from the files
-        found.push(Found { source: Source::Remote("s1".into()), title: "Third".into(), artist: "Ann".into(), album: "Blue".into(), owner: "Ann".into(), order: (1, 1), seconds: 9, group: "a1".into(), picture: true });
+        found.push(Found { source: Source::Remote("s1".into()), title: "Third".into(), artist: "Ann".into(), album: "Blue".into(), owner: "Ann".into(), order: (1, 1), seconds: 9, group: "a1".into(), picture: true, loved: false });
         let lib = arrange(found);
         assert_eq!(files.len(), 5);
         let titles = |v: &[i32]| v.iter().map(|&i| lib.tracks[i as usize].title.as_str()).collect::<Vec<_>>();

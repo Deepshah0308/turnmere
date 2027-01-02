@@ -1,14 +1,20 @@
 //! Turnmere: the music player's screens, its songs and its sound.
+mod alarm;
 mod bluetooth;
 mod jellyfin;
 mod keep;
 mod library;
+mod loved;
+mod radio;
 mod server;
 mod share;
+mod torch;
 mod wifi;
 
 use jellyfin::{Arrival, Server};
 use library::{Cover, Found, Library, Source, LARGE};
+use loved::Loved;
+use radio::{Flow, Station};
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
 use server::Ask;
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, Timer, TimerMode, VecModel};
@@ -31,7 +37,13 @@ pub enum News {
     Kept { songs: Vec<Found>, waiting: HashSet<String>, trouble: &'static str, bytes: u64 },
     Small(String, Cover),
     /// for the song with this number
-    Tune(u64, Result<(Tune, Option<Arrival>), Failure>),
+    Tune(u64, Result<(Tune, Option<Arrival>, Option<Flow>), Failure>),
+    /// what the radio list has for these words; nothing if it is out of reach
+    Stations(String, Option<Vec<Station>>),
+    /// the picture of the station with this number
+    Air(u64, Cover),
+    /// the server knows about this heart now
+    Told(String, bool),
     Large(u64, Cover),
     /// what is in reach, and why the last try failed
     Devices(Vec<bluetooth::Device>, String),
@@ -53,6 +65,8 @@ struct Sound {
     loading: bool,
     /// a song from the server that is still coming in
     arrival: Option<Arrival>,
+    /// a radio station
+    flow: Option<Flow>,
     /// waits until enough has come in
     short: bool,
     jump: Option<i32>,
@@ -78,13 +92,14 @@ impl Sound {
     fn clear(&mut self) -> u64 {
         // the sound card may be waiting for a part of the old song that never comes
         if let Some(a) = self.arrival.take() { a.cancel() }
+        self.flow = None;
         if let Some((_, sink)) = &self.out { sink.stop() }
         self.fresh = true;
         (self.loaded, self.loading, self.short, self.jump, self.seen) = (false, false, false, None, (0, None));
         self.number += 1;
         self.number
     }
-    fn play(&mut self, tune: Tune, arrival: Option<Arrival>, volume: i32) -> Result<(), Failure> {
+    fn play(&mut self, tune: Tune, arrival: Option<Arrival>, flow: Option<Flow>, volume: i32) -> Result<(), Failure> {
         self.loading = false;
         if self.out.is_none() {
             // not open_default_stream: without the headphones it would take the speaker, out loud
@@ -99,7 +114,7 @@ impl Sound {
         let sink = &self.out.as_ref().unwrap().1;
         sink.set_volume(self.strength(volume));
         sink.append(tune);
-        self.arrival = arrival;
+        (self.arrival, self.flow) = (arrival, flow);
         self.loaded = true;
         Ok(())
     }
@@ -125,6 +140,10 @@ impl Sound {
                 // nothing came for a while: what is there still plays, then the song ends
                 if self.seen.1.is_some_and(|t| t.elapsed().as_secs() > 20) { a.cancel() }
             }
+        }
+        if let Some(f) = &self.flow {
+            let (ahead, over) = f.ahead();
+            self.short = !over && ahead < if self.short { 3. } else { 0.3 };
         }
         // jumping reads from anywhere in the song, so all of it has to be there
         if self.arrival.is_none() {
@@ -153,6 +172,7 @@ fn route(headphones: Option<&str>) {
 fn reopen(app: &Turnmere, sound: &RefCell<Sound>) {
     let deck = app.global::<Deck>();
     let active = { let s = sound.borrow(); s.loaded || s.loading };
+    let live = deck.get_live();
     let at = deck.get_position();
     sound.borrow_mut().clear();
     sound.borrow_mut().out = None;
@@ -168,7 +188,8 @@ fn reopen(app: &Turnmere, sound: &RefCell<Sound>) {
     }
     { let mut s = sound.borrow_mut(); s.own = false; s.told = None; }
     eprintln!("sound to the {}, volume {}", if ears { "headphones" } else { "speaker" }, deck.get_volume());
-    if active && deck.get_current() >= 0 {
+    if live { if deck.get_playing() { deck.invoke_retune() } }
+    else if active && deck.get_current() >= 0 {
         deck.invoke_start(deck.get_current());
         if at > 0 { sound.borrow_mut().jump = Some(at) }
     }
@@ -199,18 +220,18 @@ fn file(path: &Path) -> Result<Tune, Failure> {
 }
 
 /// Opens a song. This can take seconds, so it runs beside the screen.
-fn open(song: &Source, server: Option<&Server>, kept: &Path) -> Result<(Tune, Option<Arrival>), Failure> {
+fn open(song: &Source, server: Option<&Server>, kept: &Path) -> Result<(Tune, Option<Arrival>, Option<Flow>), Failure> {
     match song {
-        Source::File(path) => Ok((file(path)?, None)),
+        Source::File(path) => Ok((file(path)?, None, None)),
         Source::Remote(id) => {
-            if let Some(tune) = keep::place(kept, id).and_then(|p| file(&p).ok()) { return Ok((tune, None)) }
+            if let Some(tune) = keep::place(kept, id).and_then(|p| file(&p).ok()) { return Ok((tune, None, None)) }
             let server = server.ok_or("not signed in")?;
-            let stream = |converted| -> Result<(Tune, Option<Arrival>), Failure> {
+            let stream = |converted| -> Result<(Tune, Option<Arrival>, Option<Flow>), Failure> {
                 let mut stream = server.open(id, converted).map_err(|t| t.text())?;
                 let length = match stream.length { Some(l) => l, None => stream.whole()? };
                 let arrival = stream.arrival();
                 let tune = Decoder::builder().with_data(stream).with_byte_len(length).with_seekable(true).build()?;
-                Ok((Box::new(tune), Some(arrival)))
+                Ok((Box::new(tune), Some(arrival), None))
             };
             stream(false).or_else(|e| { eprintln!("{e}, asking for MP3"); stream(true) })
         }
@@ -236,6 +257,38 @@ impl From<Cover> for Art {
     fn from(c: Cover) -> Self { Art { image: Image::from_rgba8(SharedPixelBuffer::clone_from_slice(&c.rgba, c.size, c.size)), color: c.color } }
 }
 
+/// An album, or a radio station, in the colors of its cover.
+fn sheet(name: &str, artist: &str, songs: Vec<i32>, art: &Art) -> Album {
+    let accent = art.color.map(|v| (v as u16 / 2 + 128) as u8);
+    Album { name: name.into(), artist: artist.into(), songs: ints(songs), cover: art.image.clone(),
+        top: shade(art.color, 0.34), bottom: shade(art.color, 0.1), accent: Color::from_rgb_u8(accent[0], accent[1], accent[2]) }
+}
+
+/// The stations on the two pages, and the list you listen to, so that next and previous go through it.
+#[derive(Default)]
+struct Dial { popular: Vec<Station>, found: Vec<Station>, list: Vec<Station>, at: usize,
+    /// connecting again after the station broke off: how often, and when it last played
+    tries: u32, since: Option<Instant> }
+
+impl Dial {
+    /// Your stations first, then the popular ones.
+    fn page(&self, loved: &Loved) -> Vec<Station> {
+        loved.stations.iter().chain(self.popular.iter().filter(|p| !loved.stations.iter().any(|l| l.url == p.url))).cloned().collect()
+    }
+    fn show(&self, app: &Turnmere, loved: &Loved) {
+        let rows = |all: &[Station]| ModelRc::new(VecModel::from(all.iter().map(|s| Channel { name: s.name.as_str().into(), detail: s.detail.as_str().into(), loved: loved.stations.iter().any(|l| l.url == s.url) }).collect::<Vec<_>>()));
+        let deck = app.global::<Deck>();
+        deck.set_stations(rows(&self.page(loved)));
+        deck.set_own_stations(loved.stations.len() as i32);
+        deck.set_found_stations(rows(&self.found));
+    }
+    fn now(&self) -> Option<&Station> { self.list.get(self.at) }
+}
+
+/// The alarm rings: it gets louder, and makes sure that something sounds.
+struct Ring { began: Instant, before: i32, heard: Instant, tone: bool }
+const QUIET: i32 = 35;
+
 /// The songs as they are shown, and where they came from.
 #[derive(Default)]
 struct Shelf {
@@ -251,11 +304,7 @@ struct Shelf {
 
 impl Shelf {
     fn row(&self, a: &library::Album) -> Album {
-        let plain = Art { image: Image::default(), color: [40, 50, 66] };
-        let art = self.art.get(&a.key(&self.lib)).unwrap_or(&plain);
-        let accent = art.color.map(|v| (v as u16 / 2 + 128) as u8);
-        Album { name: a.name.as_str().into(), artist: a.artist.as_str().into(), songs: ints(a.songs.clone()), cover: art.image.clone(),
-            top: shade(art.color, 0.34), bottom: shade(art.color, 0.1), accent: Color::from_rgb_u8(accent[0], accent[1], accent[2]) }
+        sheet(&a.name, &a.artist, a.songs.clone(), self.art.get(&a.key(&self.lib)).unwrap_or(&Art { image: Image::default(), color: [40, 50, 66] }))
     }
 
     /// Saved songs the server did not name: it is out of reach, or you signed out.
@@ -280,6 +329,11 @@ impl Shelf {
         }
         app.global::<Deck>().set_keep_all(all);
         app.global::<Deck>().set_keeps(ModelRc::new(VecModel::from(albums)));
+    }
+
+    /// The list of favourites, in the order of their titles.
+    fn show_loved(&self, app: &Turnmere, loved: &Loved, music: &Path) {
+        app.global::<Deck>().set_loved(ints(self.lib.by_title.iter().copied().filter(|&i| loved.has(&loved::key(&self.lib.tracks[i as usize].source, music))).collect()));
     }
 
     /// Sorts everything again and shows it. What plays, its queue and the open album stay, whatever their new numbers are.
@@ -357,8 +411,9 @@ fn save(app: &Turnmere, sound: &RefCell<Sound>, file: &Path, last: &mut String) 
     let mut text = {
         let deck = app.global::<Deck>();
         // the volume of the headphones is not for the speaker
-        let volume = { let s = sound.borrow(); if s.ears { s.other.unwrap_or(40) } else { deck.get_volume() } };
-        format!("volume={}\nlight={}\nserver={}\nuser={}\nsetup={}\n", volume, deck.get_light(), deck.get_server(), deck.get_user(), deck.get_setup() as i32)
+        let volume = if deck.get_ringing() { deck.get_usual_volume() } else { let s = sound.borrow(); if s.ears { s.other.unwrap_or(40) } else { deck.get_volume() } };
+        format!("volume={}\nlight={}\nalarm={}\nalarm at={}\nalarm days={}\nalarm music={}\nalarm name={}\nserver={}\nuser={}\nsetup={}\n", volume, deck.get_light(),
+            deck.get_alarm_on() as i32, deck.get_alarm_at(), deck.get_alarm_days(), deck.get_alarm_music(), deck.get_alarm_name(), deck.get_server(), deck.get_user(), deck.get_setup() as i32)
     };
     for (setting, value) in options.get_settings().iter().zip(options.get_chosen().iter()) {
         // a sleep timer does not outlive the evening
@@ -383,6 +438,11 @@ fn restore(app: &Turnmere, file: &Path) {
     for (name, value) in text.lines().filter_map(|l| l.split_once('=')) {
         if name == "volume" { if let Ok(v) = value.parse::<i32>() { app.global::<Deck>().set_volume(v.clamp(0, 100)) } }
         if name == "light" { if let Ok(v) = value.parse::<i32>() { app.global::<Deck>().set_light(v.clamp(5, 100)) } }
+        if name == "alarm" { app.global::<Deck>().set_alarm_on(value == "1") }
+        if name == "alarm at" { if let Ok(v) = value.parse::<i32>() { app.global::<Deck>().set_alarm_at(v.clamp(0, 1439)) } }
+        if name == "alarm days" { if let Ok(v) = value.parse::<i32>() { app.global::<Deck>().set_alarm_days(v.clamp(0, 2)) } }
+        if name == "alarm music" { app.global::<Deck>().set_alarm_music(value.into()) }
+        if name == "alarm name" { app.global::<Deck>().set_alarm_name(value.into()) }
         // the password is never kept, only the key the server gives for it, see server.rs
         if name == "server" { app.global::<Deck>().set_server(value.into()) }
         if name == "user" { app.global::<Deck>().set_user(value.into()) }
@@ -507,11 +567,143 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             });
         }
     });
+    let loved = Rc::new(RefCell::new(Loved::load(settings.with_extension("favourites"))));
+    let dial = Rc::new(RefCell::new(Dial::default()));
+    dial.borrow().show(&app, &loved.borrow());
+    deck.on_love({
+        let (app, shelf, loved, dial, ask, music) = (app.as_weak(), shelf.clone(), loved.clone(), dial.clone(), ask.clone(), music.clone());
+        move || {
+            let app = app.unwrap();
+            let (shelf, mut loved, dial) = (shelf.borrow(), loved.borrow_mut(), dial.borrow());
+            if app.global::<Deck>().get_live() {
+                if let Some(s) = dial.now() { loved.turn_station(s); dial.show(&app, &loved) }
+            } else if let Some(song) = &shelf.playing {
+                let on = loved.turn(&loved::key(song, &music));
+                if let Source::Remote(id) = song { let _ = ask.send(Ask::Love(id.clone(), on)); }
+                shelf.show_loved(&app, &loved, &music);
+            }
+        }
+    });
+    let (look, looked) = std::sync::mpsc::channel::<String>();
+    radio::run(looked, news.clone());
+    deck.on_look({
+        let app = app.as_weak();
+        move |words| {
+            let app = app.unwrap();
+            let deck = app.global::<Deck>();
+            // the popular ones stay for as long as the player runs
+            if words.is_empty() && deck.get_stations().row_count() > deck.get_own_stations() as usize { return }
+            deck.set_radio_note("Looking for stations…".into());
+            let _ = look.send(words.trim().into());
+        }
+    });
+    deck.on_tune({
+        let (app, loved, dial) = (app.as_weak(), loved.clone(), dial.clone());
+        move |found, index| {
+            { let mut d = dial.borrow_mut(); d.list = if found { d.found.clone() } else { d.page(&loved.borrow()) }; (d.at, d.tries) = (index as usize, 0); }
+            app.unwrap().global::<Deck>().invoke_retune();
+        }
+    });
+    deck.on_tune_step({
+        let (app, dial) = (app.as_weak(), dial.clone());
+        move |by| {
+            { let mut d = dial.borrow_mut(); let n = d.list.len().max(1) as i32; (d.at, d.tries) = ((d.at as i32 + by).rem_euclid(n) as usize, 0); }
+            app.unwrap().global::<Deck>().invoke_retune();
+        }
+    });
+    deck.on_retune({
+        let (app, shelf, sound, dial, news) = (app.as_weak(), shelf.clone(), sound.clone(), dial.clone(), news.clone());
+        move || {
+            let app = app.unwrap();
+            let Some(station) = dial.borrow().now().cloned() else { return };
+            shelf.borrow_mut().playing = None;
+            let number = { let mut s = sound.borrow_mut(); let n = s.clear(); s.loading = true; n };
+            let deck = app.global::<Deck>();
+            // the picture stays when the same station connects again
+            if !deck.get_live() || deck.get_on_air().name != station.name.as_str() {
+                let art = Art::from(library::cover(None, &station.name, LARGE));
+                deck.set_on_air(sheet(&station.name, &station.detail, vec![], &art));
+                deck.set_cover(art.image);
+            }
+            deck.set_current(-1);
+            deck.set_live(true);
+            deck.set_seeking(false);
+            deck.set_problem("".into());
+            deck.set_playing(true);
+            let news = news.clone();
+            std::thread::spawn(move || {
+                let _ = news.send(News::Tune(number, radio::open(&station).map(|(tune, flow)| (tune, None, Some(flow)))));
+                if let Some(p) = radio::picture(&station) { let _ = news.send(News::Air(number, library::cover(Some(&p), &station.name, LARGE))); }
+            });
+        }
+    });
+    let ring = Rc::new(RefCell::new(None::<Ring>));
+    deck.on_ring({
+        let (app, shelf, server, loved, dial, ring, music) = (app.as_weak(), shelf.clone(), server.clone(), loved.clone(), dial.clone(), ring.clone(), music.clone());
+        move || {
+            let app = app.unwrap();
+            let deck = app.global::<Deck>();
+            // nobody sleeps with headphones in reach of an ear: the phone itself has to sound
+            if deck.get_output() > 0 { deck.invoke_use_output(0) }
+            *ring.borrow_mut() = Some(Ring { began: Instant::now(), before: deck.get_volume(), heard: Instant::now(), tone: false });
+            deck.set_usual_volume(deck.get_volume());
+            deck.set_volume(QUIET);
+            let (wanted, chance) = (deck.get_alarm_music().to_string(), chrono::Local::now().timestamp_micros() as u64);
+            if let Some(s) = wanted.strip_prefix("station:").and_then(|id| loved.borrow().stations.iter().find(|s| s.id == id).cloned()) {
+                { let mut d = dial.borrow_mut(); (d.list, d.at, d.tries) = (vec![s], 0, 0); }
+                deck.invoke_retune();
+                return
+            }
+            let queue = {
+                let (shelf, loved) = (shelf.borrow(), loved.borrow());
+                let saved: HashSet<&Source> = shelf.saved.iter().map(|f| &f.source).collect();
+                let online = server.borrow().is_some() && deck.get_wifi() == 2;
+                let plays = |i: &i32| match &shelf.lib.tracks[*i as usize].source { Source::File(_) => true, s => online || saved.contains(s) };
+                let all = || mix(shelf.lib.by_title.iter().copied().filter(plays).collect(), 0, chance);
+                let album = shelf.lib.albums.iter().find(|a| wanted == format!("album:{}\t{}", a.name, a.artist)).map(|a| a.songs.iter().copied().filter(plays).collect::<Vec<_>>());
+                let chosen = album.unwrap_or_else(|| all().into_iter().filter(|&i| wanted != "favourites" || loved.has(&loved::key(&shelf.lib.tracks[i as usize].source, &music))).collect());
+                if chosen.is_empty() { all() } else { chosen }
+            };
+            if !queue.is_empty() { deck.invoke_play_from(ints(queue), 0) }
+        }
+    });
+    deck.on_hush({
+        let (app, sound, ring) = (app.as_weak(), sound.clone(), ring.clone());
+        move || {
+            let app = app.unwrap();
+            let Some(r) = ring.borrow_mut().take() else { return };
+            sound.borrow_mut().clear();
+            app.global::<Deck>().set_playing(false);
+            app.global::<Deck>().set_volume(r.before);
+        }
+    });
+    // what the alarm can play, in the order of its page: see wakes in store.slint
+    deck.on_wake_to({
+        let (app, shelf, loved) = (app.as_weak(), shelf.clone(), loved.clone());
+        move |row| {
+            let app = app.unwrap();
+            let (deck, shelf, loved) = (app.global::<Deck>(), shelf.borrow(), loved.borrow());
+            let (music, name) = match row as usize {
+                0 => ("songs".into(), "Any songs".into()),
+                1 => ("favourites".into(), "Favourite songs".into()),
+                n => match loved.stations.get(n - 2) {
+                    Some(s) => (format!("station:{}", s.id), s.name.clone()),
+                    None => match shelf.lib.albums.get(n - 2 - loved.stations.len()) { Some(a) => (format!("album:{}\t{}", a.name, a.artist), a.name.clone()), None => return },
+                },
+            };
+            deck.set_alarm_music(music.into());
+            deck.set_alarm_name(name.into());
+        }
+    });
+    let torch = RefCell::new(None::<torch::Torch>);
+    deck.on_shine(move |on| *torch.borrow_mut() = if on && phone { torch::Torch::light() } else { None });
     deck.on_hold({
         let (app, sound) = (app.as_weak(), sound.clone());
         move |on| {
             let app = app.unwrap();
             let deck = app.global::<Deck>();
+            // a station goes on without you: pause lets go of it, play meets it where it is then
+            if deck.get_live() { if on { deck.invoke_retune() } else { sound.borrow_mut().clear(); } return }
             let ended = { let s = sound.borrow(); !s.loading && s.sink().is_none_or(|s| s.empty()) };
             // play after the last song ended starts it again
             if on && ended { deck.set_problem("".into()); deck.invoke_start(deck.get_current()) }
@@ -548,7 +740,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    deck.on_sign_out(move || { let _ = ask.send(Ask::Out); });
+    deck.on_sign_out({ let ask = ask.clone(); move || { let _ = ask.send(Ask::Out); } });
 
     deck.on_radio({
         let app = app.as_weak();
@@ -647,7 +839,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let app = app.unwrap();
             save(&app, &sound, &settings, &mut last);
             let deck = app.global::<Deck>();
-            let want = (deck.get_dark(), brightness(deck.get_light()));
+            let want = (deck.get_dark(), brightness(if deck.get_lamp() { 100 } else { deck.get_light() }));
             if let (Some(light), true) = (&light, shown != Some(want)) {
                 let result = fs::write(light.join("brightness"), want.1.to_string()).and_then(|_| fs::write(light.join("bl_power"), if want.0 { "4" } else { "0" }));
                 if let Err(e) = result { eprintln!("cannot set the screen light: {e}") }
@@ -662,6 +854,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     timer.start(TimerMode::Repeated, Duration::from_millis(250), {
         let app = app.as_weak();
         let (mut ticks, began, mut counted) = (0u32, Instant::now(), 0);
+        let mut minute = chrono::Local::now().naive_local();
         // the connection broke during the song with the number `last`
         let (mut broken, mut last, mut warned) = (false, 0, false);
         // the size of the files, and of the saved songs
@@ -693,6 +886,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     News::Songs(songs) => {
                         deck.set_server_text(format!("Signed in to {} as {}.\n\n{}", deck.get_server().trim_start_matches("https://"), deck.get_user(), match songs.len() { 0 => "This server has no music yet. Check that its music library has songs, and scan it there.".into(), 1 => "1 song.".into(), n => format!("{n} songs.") }).into());
                         changed = shelf.remote != songs;
+                        let mut loved = loved.borrow_mut();
+                        loved.learn(&songs);
+                        // hearts from when the server was out of reach
+                        for (id, on) in &loved.untold { let _ = ask.send(Ask::Love(id.clone(), *on)); }
                         shelf.remote = songs;
                     }
                     News::Signed(Some(new), _) => {
@@ -753,24 +950,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     News::Button(b) => button = Some(b),
+                    News::Told(id, on) => loved.borrow_mut().told(&id, on),
+                    News::Stations(words, found) => {
+                        let page = words.is_empty();
+                        // the answer to what was typed before
+                        if !page && words != deck.get_tune_query().trim() { continue }
+                        deck.set_radio_note(match &found { None => "Can't reach the list of stations. Is the Wi-Fi on?", Some(s) if s.is_empty() => "No station found", _ => "" }.into());
+                        let mut dial = dial.borrow_mut();
+                        if page { dial.popular = found.unwrap_or_default() } else { dial.found = found.unwrap_or_default() }
+                        dial.show(&app, &loved.borrow());
+                    }
+                    News::Air(number, cover) => if number == sound.borrow().number && deck.get_live() {
+                        let (art, air) = (Art::from(cover), deck.get_on_air());
+                        deck.set_cover(art.image.clone());
+                        deck.set_on_air(sheet(&air.name, &air.artist, vec![], &art));
+                    },
                     News::Trouble(text) => deck.set_server_text(text.into()),
                     News::Small(key, cover) => shelf.hang(&app, key, cover),
                     News::Large(number, cover) => if number == sound.borrow().number { deck.set_cover(Art::from(cover).image) },
                     News::Tune(number, tune) => {
                         let mut sound = sound.borrow_mut();
                         if number != sound.number { continue }
-                        let result = tune.and_then(|(tune, arrival)| sound.play(tune, arrival, deck.get_volume()));
+                        let result = tune.and_then(|(tune, arrival, flow)| sound.play(tune, arrival, flow, deck.get_volume()));
                         sound.loading = false;
                         if let Err(e) = result {
                             eprintln!("cannot play: {e}");
                             deck.set_playing(false);
-                            deck.set_problem("Can't play this song".into());
+                            deck.set_problem(if deck.get_live() { "Can't play this station" } else { "Can't play this song" }.into());
                         }
                     }
                 }
                 let songs = match shelf.files.len() + shelf.saved.len() { 0 => "No songs yet".into(), n => format!("{n} song{}, {}", if n == 1 { "" } else { "s" }, share::size(sizes.0 + sizes.1)) };
                 if deck.get_songs_size() != songs.as_str() { deck.set_songs_size(songs.into()) }
                 if changed && !shelf.show(&app) { sound.borrow_mut().clear(); deck.set_playing(false) }
+                if changed { shelf.show_loved(&app, &loved.borrow(), &music) }
                 // starting a song needs the shelf: whatever can do that comes below, never in the match above
                 drop(shelf);
                 if let Some(to) = switch { route(to.as_deref()); reopen(&app, &sound) }
@@ -785,6 +998,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             // real time, so a busy moment does not make the timers slow
             while counted < began.elapsed().as_secs() { counted += 1; deck.invoke_second() }
+            let now = chrono::Local::now().naive_local();
+            if deck.get_alarm_on() && !deck.get_ringing() && alarm::due(minute, now, deck.get_alarm_at(), deck.get_alarm_days()) {
+                if deck.get_alarm_days() == 2 { deck.set_alarm_on(false) }
+                deck.invoke_start_ringing();
+            }
+            minute = now;
+            deck.set_loved_now(if deck.get_live() { dial.borrow().now().is_some_and(|s| loved.borrow().stations.iter().any(|l| l.url == s.url)) }
+                else { shelf.borrow().playing.as_ref().is_some_and(|p| loved.borrow().has(&loved::key(p, &music))) });
             // one volume for the slider and the headphones
             if let (Some(address), mut s) = (ready.borrow().get((deck.get_output() - 1) as usize), sound.borrow_mut()) {
                 let want = deck.get_volume();
@@ -802,12 +1023,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if s.volume() != volume { s.set_volume(volume) }
                     if deck.get_playing() {
                         ended = s.empty();
-                        if !ended && sound.jump.is_none() { deck.set_position(pos) }
+                        if !ended && sound.jump.is_none() && !deck.get_live() { deck.set_position(pos) }
                     }
                 }
             }
-            if ended && broken { deck.set_playing(false); deck.set_problem("Connection lost".into()) }
+            if ended && deck.get_live() {
+                let mut d = dial.borrow_mut();
+                // one that played for a while deserves new tries
+                if d.since.is_none_or(|t| t.elapsed().as_secs() > 60) { d.tries = 0 }
+                (d.tries, d.since) = (d.tries + 1, Some(Instant::now()));
+                let again = d.tries <= 3;
+                drop(d);
+                if again { deck.invoke_retune() } else { deck.set_playing(false); deck.set_problem("The station stopped".into()) }
+            }
+            else if ended && broken { deck.set_playing(false); deck.set_problem("Connection lost".into()) }
             else if ended { deck.invoke_ended() }
+            let mut over = false;
+            if let Some(r) = ring.borrow_mut().as_mut() {
+                let past = r.began.elapsed().as_secs_f32();
+                // as loud as you had it, but never too soft to wake you
+                let loudest = r.before.max(70);
+                deck.set_volume(QUIET + ((loudest - QUIET) as f32 * (past / 60.).min(1.)) as i32);
+                let mut s = sound.borrow_mut();
+                let sounds = deck.get_playing() && !s.busy() && s.sink().is_some_and(|k| !k.empty() && !k.is_paused());
+                if sounds { r.heard = Instant::now() }
+                // the music does not come: an alarm must never stay silent
+                else if !r.tone && r.heard.elapsed() > Duration::from_secs(12) {
+                    eprintln!("the alarm's music does not play, here is the tone");
+                    s.clear();
+                    match s.play(alarm::tone(), None, None, deck.get_volume()) { Ok(()) => { r.tone = true; deck.set_live(false); deck.set_playing(true) } Err(e) => { eprintln!("no sound: {e}"); r.heard = Instant::now() } }
+                }
+                over = past > 1200.;
+            }
+            if over { deck.invoke_end_ringing(false) }
             if ticks % 4 == 0 {
                 let now = chrono::Local::now();
                 let options = app.global::<Options>();
