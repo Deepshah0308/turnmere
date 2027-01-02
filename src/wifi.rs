@@ -14,6 +14,35 @@ pub struct Network { pub name: String, pub bars: i32, pub lock: Lock, pub known:
 const HERE: &str = "/run/wpa/turnmere";
 const THERE: &str = "/run/wpa/wlan0";
 
+// what start-player.sh starts wpa_supplicant with
+const KEPT: &str = "/etc/wpa.conf";
+
+/// Adds a network to the file, in place of an older one with the same name. A full disk or an empty battery leaves the old file.
+fn keep(file: &Path, name: &str, word: Option<&str>) -> io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let old = match fs::read_to_string(file) { Err(e) if e.kind() == io::ErrorKind::NotFound => String::from("ctrl_interface=/run/wpa\n"), r => r? };
+    let hex: String = name.bytes().map(|b| format!("{b:02x}")).collect();
+    let (quoted, hexed) = (format!("ssid=\"{name}\""), format!("ssid={hex}"));
+    let (mut text, mut block) = (String::new(), None::<String>);
+    for line in old.lines() {
+        if line.trim_start().starts_with("network={") { block = Some(String::new()) }
+        let Some(b) = &mut block else { text += line; text.push('\n'); continue };
+        *b += line; b.push('\n');
+        if line.trim() == "}" {
+            if !b.lines().any(|l| l.trim() == quoted || l.trim() == hexed) { text += b }
+            block = None;
+        }
+    }
+    let secret = word.map_or("key_mgmt=NONE".into(), |w| format!("psk=\"{w}\""));
+    text += &format!("network={{\n {hexed}\n {secret}\n scan_ssid=1\n}}\n");
+    let new = file.with_extension("new");
+    let _ = fs::remove_file(&new);
+    let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    fs::rename(new, file)
+}
+
 struct Radio(UnixDatagram);
 
 impl Radio {
@@ -71,8 +100,8 @@ impl Radio {
         if fresh { if good { for o in old { self.order(&format!("REMOVE_NETWORK {o}"))? } } else { self.order(&format!("REMOVE_NETWORK {id}"))? } }
         // choosing one switched the others off; they are wanted again when this one is out of reach
         self.order("ENABLE_NETWORK all")?;
-        // kept for the next start, where the settings are kept at all
-        if good { let _ = self.ask("SAVE_CONFIG"); }
+        // the phone's wpa_supplicant cannot save its networks, so this does
+        if good && fresh { if let Err(e) = keep(Path::new(KEPT), name, (lock != Lock::Open).then_some(word)) { eprintln!("Wi-Fi network not saved: {e}") } }
         if good { fs::write(Path::new(HERE).with_file_name("renew"), "")? } else { let _ = self.order("REASSOCIATE"); }
         result
     }
@@ -164,5 +193,20 @@ mod tests {
         all.sort_by_key(|n| n.name.clone());
         assert_eq!(all.iter().map(|n| (n.name.as_str(), n.bars, n.lock)).collect::<Vec<_>>(), [("Café \"1\"", 2, Lock::Open), ("Home", 3, Lock::Password), ("Work", 2, Lock::Other)]);
         assert!(fits("12345678") && !fits("1234567") && !fits("1234567\n8") && !fits(&"a".repeat(64)));
+    }
+    #[test]
+    fn keeps_networks_for_the_next_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = std::env::temp_dir().join(format!("turnmere-wpa-{}", std::process::id()));
+        fs::write(&file, "ctrl_interface=/run/wpa\nnetwork={\n ssid=\"Home\"\n psk=\"old word\"\n}\nnetwork={\n ssid=\"Work\"\n psk=\"stays here\"\n}\n").unwrap();
+        keep(&file, "Home", Some("new \"word\"")).unwrap();
+        keep(&file, "Café", None).unwrap();
+        keep(&file, "Home", Some("newest word")).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        fs::remove_file(&file).unwrap();
+        assert_eq!(text, "ctrl_interface=/run/wpa\nnetwork={\n ssid=\"Work\"\n psk=\"stays here\"\n}\nnetwork={\n ssid=436166c3a9\n key_mgmt=NONE\n scan_ssid=1\n}\n\
+            network={\n ssid=486f6d65\n psk=\"newest word\"\n scan_ssid=1\n}\n");
+        assert_eq!(mode, 0o600);
     }
 }

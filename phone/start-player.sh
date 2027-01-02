@@ -43,7 +43,7 @@ if lasting; then
     mkdir -p $R/boot
     for f in start-player.sh keep-wifi.sh a7wifi turnmere.zone; do cmp -s /run/$f $R/boot/$f || { cp /run/$f $R/boot/$f.new; sync; mv $R/boot/$f.new $R/boot/$f; }; done
     conf=$R/etc/wpa.conf
-    [ -f $conf ] || (umask 077; echo update_config=1; cat /run/wpa.conf 2>/dev/null || echo "ctrl_interface=$wpa") > $conf
+    [ -f $conf ] || (umask 077; cat /run/wpa.conf 2>/dev/null || echo "ctrl_interface=$wpa") > $conf
     chmod 600 $conf
 fi
 mkdir -p $R/run/udev/data $R/run/dbus $R/run/wpa
@@ -57,6 +57,9 @@ if [ -d /sys/class/net/wlan0 ] || { [ -f /run/a7wifi ] && sh /run/a7wifi; }; the
 fi
 grep -q " $R/run/wpa " /proc/mounts || mount --bind $wpa $R/run/wpa
 for d in dev sys proc; do mkdir -p $R/$d; grep -q " $R/$d " /proc/mounts || mount --bind /$d $R/$d; done
+# the battery's gauge gives up for good when it starts before the charger: start it again
+w1=/sys/bus/serial/drivers/w1-uart
+[ -d /sys/class/power_supply/battery ] || for d in $w1/serial*; do [ -e "$d" ] && { echo "${d##*/}" > $w1/unbind; sleep 1; echo "${d##*/}" > $w1/bind; sleep 1; }; done
 # no udev here: tell libinput by hand what the two inputs are
 printf 'I:1\nE:ID_INPUT=1\nE:ID_INPUT_KEY=1\nG:seat\n' > $R/run/udev/data/c13:64
 printf 'I:1\nE:ID_INPUT=1\nE:ID_INPUT_TOUCHSCREEN=1\nG:seat\n' > $R/run/udev/data/c13:65
