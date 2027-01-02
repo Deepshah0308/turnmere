@@ -89,7 +89,8 @@ This gives Turnmere its own part of the storage, so that songs, settings, sign-i
 **This step is new and can go wrong.** In the worst case you have to restore the phone with iTunes or Finder, which erases it. Make a full backup of iOS first, and keep a copy on a second disk.
 
 1. Keep what is on the phone now, if Turnmere is running: `phone/save.sh`
-2. Make iOS smaller. The script looks at how full your phone is and recommends a size. `look` changes nothing, and a number of GB at the end overrules it. The tool behind it is Orchard's, and is marked as experimental.
+2. In iOS, open Settings, General, Date & Time, and check that the date is right. With a wrong clock Orchard takes the next step for stuck and restarts the phone in the middle of it.
+3. Make iOS smaller. The script looks at how full your phone is and recommends a size. `look` changes nothing, and a number of GB at the end overrules it. The tool behind it is Orchard's, and is marked as experimental.
 
    ```sh
    phone/make-room.sh look
@@ -102,8 +103,10 @@ This gives Turnmere its own part of the storage, so that songs, settings, sign-i
    | 32 GB | 16 GB | about 1600 | about 550 |
    | 64 GB | 32 GB | about 3250 | about 1100 |
 
-   Start iOS once and check that it works.
-3. Start Linux with `phone/start-linux.sh`. Then see how much space there is, and install:
+   This needs Orchard 0.4.86 or later (`orchard update`). When it asks which iOS is on the phone, choose 12 to 14. It may ask to remove a system snapshot: iOS 12 cannot become smaller with it, and only a full restore brings it back. On our 16 GB iPhone 5S with iOS 12.4.8, making room for 6 GB took two and a half minutes. Other sizes are not tested.
+
+   If the phone only goes back to iOS, nothing was changed, and you can try again. Start iOS once and check that it works.
+4. Start Linux with `phone/start-linux.sh`. Then see how much space there is, and install:
 
    ```sh
    phone/install-lasting.sh look
