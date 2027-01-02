@@ -14,6 +14,9 @@ leave() {
     for p in /run/turnmere.pid /run/keep-wifi.pid; do kill "$(cat $p)" 2>/dev/null; done
     for p in bluealsa bluetoothd dbus-daemon wpa_supplicant; do killall $p 2>/dev/null; done
     [ "$1" = again ] && cp $R/boot/Image $R/boot/initramfs.cpio.gz /run/
+    # the next start finds the Wi-Fi chip as this one leaves it, and its driver only takes it switched off properly
+    w=/sys/module/apple_a7_wlan/parameters
+    [ "$1" = again ] && [ "$(cat $w/session_active 2>/dev/null)" = Y ] && { ip link set wlan0 down; echo 1 > $w/stop || cat $w/status > $R/boot/wifi-stop.txt; }
     sleep 1; sync
     for d in run/wpa run dev sys proc; do umount $R/$d 2>/dev/null; done
     if lasting; then umount $R || mount -o remount,ro $R; fi
