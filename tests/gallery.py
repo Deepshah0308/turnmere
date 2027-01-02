@@ -14,6 +14,7 @@ NEAR = """Deck.wifi-name = "Home"; Deck.networks = [{ name: "Home", bars: 3, loc
 TOUCH = "Options.chosen[Options.style] = 1; "
 # names as real headphones have them: the longer ones have to fit too
 EARS = """Deck.outputs = [{ name: "This phone", line: "M3 17V4Q3 2 5 2H15Q17 2 17 4V17Q17 19 15 19H5Q3 19 3 17ZM8 16H12" }, { name: "Powerbeats Pro", line: "M3 13V10A7 7 0 0 1 17 10V13M3 12H6V18H4Q3 18 3 17ZM17 12H14V18H16Q17 18 17 17Z" }, { name: "A headset with a really long product name", line: "M3 13V10A7 7 0 0 1 17 10V13M3 12H6V18H4Q3 18 3 17ZM17 12H14V18H16Q17 18 17 17Z" }]; """
+ROOM = 'Deck.room-free = "2.9 GB"; Deck.room-total = "4.1 GB"; Deck.room-used = 0.3; Deck.songs-size = "212 songs, 1.1 GB"; '
 # name: page, what it is about, anything else to set
 screens = {
     "home": ("home", 0, ""), "home-empty": ("home", 0, "Deck.current = -1;"),
@@ -26,6 +27,8 @@ screens = {
     "bluetooth-search": ("bluetooth", 0, ""),
     **{f"setup-{i}": ("welcome", 0, f"Deck.setup = true; Deck.setup-step = {i};" + (" Deck.wifi = 1;" if i == 2 else "")) for i in range(7)},
     "setup-joined": ("welcome", 0, 'Deck.setup = true; Deck.setup-step = 2; Deck.wifi-name = "Harbour Cafe";'),
+    "storage": ("storage", 0, ROOM + "Deck.lasting = true;"), "storage-shared": ("storage", 0, ROOM + 'Deck.share-at = "http://192.168.100.100:8080"; Deck.share-code = "482913";'), "storage-no-wifi": ("storage", 0, ROOM + "Deck.wifi = 0;"),
+    "restart": ("note", "Options.restart", "Deck.lasting = true; Deck.returns = true;"), "restart-ios": ("note", "Options.restart", ""), "power-off": ("note", "Options.off", ""), "leaving": ("home", 0, "Deck.leaving = true;"),
     "choice": ("choice", "Options.timeout", ""), "note": ("note", "Options.reset", ""), "about": ("note", 12, ""), "speakers": ("speakers", 0, ""), "speakers-long": ("speakers", 0, EARS + "Deck.output = 2;"), "settings-ears": ("settings", 0, EARS + "Deck.output = 2; " + NEAR),
     "touch-music-ears": ("music", 0, TOUCH + EARS + "Deck.output = 1;"), "touch-music-long": ("music", 0, TOUCH + EARS + "Deck.output = 2;"),
     "server": ("server", 0, 'Deck.server = "music.example.org"; Deck.user = "ann"; Deck.secret = "abcdefgh"; Deck.field = 2;'),

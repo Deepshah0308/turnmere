@@ -2,7 +2,7 @@
 // The program around it (src/main.rs) fills in the songs, plays them and keeps the time.
 import { Options } from "options.slint";
 
-export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server, wifi, password, bluetooth, welcome }
+export enum Page { home, quick, settings, category, choice, note, lock, artist, clocks, minutes, timer, stopwatch, elapsed, music, songs, albums, album, artists, search, now, speakers, clock, server, wifi, password, bluetooth, storage, welcome }
 
 export struct Album {
     name: string, artist: string, cover: image, songs: [int],
@@ -211,7 +211,7 @@ export global Deck {
     out property <int> row: self.rows[self.seen];
     out property <int> count:
         self.page == Page.home ? self.apps.length : self.page == Page.settings ? Options.categories.length - 1 : self.page == Page.category ? Options.categories[self.subject].items.length :
-        self.page == Page.choice ? Options.settings[self.subject].options.length : self.page == Page.note ? (self.subject == Options.reset ? 2 : 1) :
+        self.page == Page.choice ? Options.settings[self.subject].options.length : self.page == Page.note ? self.answers.length :
         self.page == Page.clocks ? self.clock-menu.length : self.page == Page.minutes ? self.minutes.length :
         self.page == Page.timer || self.page == Page.stopwatch || self.page == Page.elapsed || self.page == Page.server ? 2 :
         self.page == Page.music ? self.menu.length : self.page == Page.songs ? self.songs.length :
@@ -252,12 +252,18 @@ export global Deck {
         else if (entry.page == Page.minutes && self.timer-left > 0) { self.open(Page.timer, 0); }
         else { self.open(entry.page, entry.page == Page.choice ? entry.setting : 0); }
     }
+    // what a page with a text asks
+    out property <[string]> answers: self.subject == Options.reset ? ["Cancel", "Reset"] : self.subject == Options.restart ? ["Cancel", "Restart"] : self.subject == Options.off ? ["Cancel", "Start iOS"] : ["Done"];
+    out property <string> note: self.subject == Options.restart ? (self.returns ? "The music stops, and Turnmere starts again by itself." : "The phone starts iOS. To bring Turnmere back you need the computer and the cable." + self.loss) :
+        self.subject == Options.off ? "Turnmere cannot switch this phone off by itself yet. Start iOS, then hold Power there and slide." + self.loss : Options.settings[self.subject].note;
+    property <string> loss: self.lasting ? "" : " Songs and settings are only in memory and will be gone.";
     function open-setting(index: int) {
         if (index == Options.shuffle) { self.shuffle(); }
         // of two choices the other one is meant
         else if (Options.settings[index].options.length == 2) { Options.chosen[index] = 1 - Options.chosen[index]; }
         else if (Options.settings[index].options.length > 0) { self.open(Page.choice, index); }
-        else if (Options.settings[index].note != "") { self.open(Page.note, index); }
+        else if (Options.settings[index].note != "" || index == Options.restart || index == Options.off) { self.open(Page.note, index); }
+        else if (index == Options.storage || index == Options.add) { self.open(Page.storage, 0); }
         else if (index == Options.wheel) { self.open(Page.category, Options.categories.length - 1); }
         else if (index == Options.speakers) { self.open(Page.speakers, 0); }
         else if (index == Options.server) { self.open(Page.server, 0); }
@@ -270,6 +276,23 @@ export global Deck {
         if (index == Options.sleep) { self.sleep-left = (value == 5 ? 90 : value * 15) * 60; }
         self.back();
     }
+
+    // --- the phone's storage, and adding songs from a browser
+    in property <string> room-free;
+    in property <string> room-total;
+    in property <float> room-used;
+    in property <string> songs-size;
+    // it is on the phone's storage, not only in its memory
+    in property <bool> lasting;
+    // the address and the code while a browser may add songs, or nothing
+    in property <string> share-at;
+    in property <string> share-code;
+    callback share(bool);
+    // a restart leads back to Turnmere
+    in property <bool> returns;
+    // the phone is about to restart; true: back into Turnmere
+    in-out property <bool> leaving;
+    callback leave(bool);
 
     // --- typing: in Search, and in the three fields of the Jellyfin page
     in-out property <string> query;
@@ -417,7 +440,8 @@ export global Deck {
         else if (self.page == Page.category) { self.open-setting(Options.categories[self.subject].items[self.row]); }
         else if (self.page == Page.choice) { self.choose(self.subject, self.row); }
         else if (self.page == Page.note) {
-            if (self.row == 1) { Options.restore(); self.sleep-left = 0; }
+            if (self.row == 1 && self.subject == Options.reset) { Options.restore(); self.sleep-left = 0; }
+            else if (self.row == 1) { self.leaving = true; self.leave(self.subject == Options.restart && self.returns); }
             self.back();
         } else if (self.page == Page.minutes) {
             self.start-timer(self.minutes[self.row] * 60);

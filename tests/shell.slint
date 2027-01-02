@@ -3,7 +3,7 @@ import { Deck, Page } from "../ui/store.slint";
 import { Options } from "../ui/options.slint";
 import { Songs } from "songs.slint";
 export component Check inherits Window {
-    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h; property <bool> i; property <bool> j;
+    property <bool> a; property <bool> b; property <bool> c; property <bool> d; property <bool> e; property <bool> f; property <bool> g; property <bool> h; property <bool> i; property <bool> j; property <bool> k;
     data := Songs { }
     function tap(row: int) { Deck.rows[Deck.depth] = row; Deck.select(); }
     init => {
@@ -55,11 +55,14 @@ export component Check inherits Window {
         Deck.forget({ address: "1" }); root.i = root.i && Deck.forgetting == "1"; Deck.choose-device({ address: "1" }); root.i = root.i && Deck.forgetting == ""; Deck.busy = ""; Deck.forget({ address: "1" }); Deck.forget({ address: "1" }); root.i = root.i && Deck.forgetting == "";
         // the cursor stays inside the text
         Deck.wifi-word = "abc"; Deck.field = 3; Deck.open(Page.password, 0); Deck.move-cursor(-2); root.i = root.i && Deck.tail == 2; Deck.move-cursor(-9); root.i = root.i && Deck.tail == 3; Deck.move-cursor(9); root.i = root.i && Deck.tail == 0;
+        // Storage opens from System and from Music; Restart asks, and only a yes restarts, back to Turnmere or to iOS
+        Deck.home(); Deck.open(Page.settings, 0); tap(7); tap(0); root.k = Deck.page == Page.storage; Deck.menu-pressed(); tap(6); tap(0); root.k = root.k && !Deck.leaving && Deck.page == Page.category;
+        tap(6); tap(1); root.k = root.k && Deck.leaving; Deck.leaving = false; Deck.returns = true; tap(6); tap(1); root.k = root.k; tap(7); tap(1); root.k = root.k; Deck.leaving = false;
         // without the wheel the same lists work by touch
         Deck.home(); Options.chosen[Options.style] = 1; tap(0); root.j = Deck.in-music && !Deck.wheel; Options.chosen[Options.style] = 0; root.j = root.j && Deck.wheel;
         // the first start: Home keeps it, no control center, seven pages, then Home is home again
         Deck.begin-setup(); root.j = root.j && Deck.page == Page.welcome && !Deck.pulls; Deck.home-held(); root.j = root.j && Deck.page == Page.welcome; Deck.setup-next(); Deck.setup-next(); Deck.open(Page.wifi, 0); Deck.home(); root.j = root.j && Deck.page == Page.welcome && Deck.setup-step == 2;
         Deck.setup-next(); Deck.setup-next(); Deck.setup-next(); Deck.setup-next(); root.j = root.j && Deck.setup; Deck.setup-next(); root.j = root.j && !Deck.setup && Deck.page == Page.home && Deck.pulls;
-        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j);
+        debug(root.a && root.b && root.c && root.d && root.e && root.f && root.g && root.h && root.i && root.j && root.k ? "PASS" : "FAIL", root.a, root.b, root.c, root.d, root.e, root.f, root.g, root.h, root.i, root.j, root.k);
     }
 }

@@ -68,6 +68,8 @@ pub const LARGE: u32 = 272;
 const KINDS: [&str; 7] = ["mp3", "flac", "ogg", "m4a", "mp4", "aac", "wav"];
 pub type Listing = Vec<(PathBuf, u64, Option<SystemTime>)>;
 
+pub fn is_song(path: &Path) -> bool { path.extension().is_some_and(|e| KINDS.contains(&e.to_string_lossy().to_lowercase().as_str())) }
+
 /// Every song file, so that a change in the folder can be noticed cheaply.
 pub fn listing(folder: &Path) -> Listing {
     fn walk(dir: &Path, depth: u8, out: &mut Listing) {
@@ -79,7 +81,7 @@ pub fn listing(folder: &Path) -> Listing {
             let hidden = entry.file_name().to_string_lossy().starts_with('.');
             if hidden { continue }
             if kind.is_dir() && depth < 6 { walk(&path, depth + 1, out) }
-            else if kind.is_file() && path.extension().is_some_and(|e| KINDS.contains(&e.to_string_lossy().to_lowercase().as_str())) {
+            else if kind.is_file() && is_song(&path) {
                 let meta = entry.metadata().ok();
                 out.push((path, meta.as_ref().map_or(0, |m| m.len()), meta.and_then(|m| m.modified().ok())));
             }

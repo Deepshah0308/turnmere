@@ -1,0 +1,10 @@
+// The logo while the phone starts, restarts or switches off. tools/make-splash.sh turns it into the picture the phone shows before the player runs
+import "fonts/DMSans-Bold.ttf";
+export component Splash inherits Rectangle {
+    in property <string> text: "Turnmere";
+    width: 320px; height: 568px;
+    background: black;
+    Rectangle { x: 104px; y: 228px; width: 112px; height: 112px; border-radius: 56px; background: @linear-gradient(150deg, #a8f5e4 0%, #80e4ce 45%, #2f8f7d 100%);
+        Rectangle { x: 36px; y: 36px; width: 40px; height: 40px; border-radius: 20px; background: black; } }
+    Text { y: 372px; width: 100%; horizontal-alignment: center; text: root.text; color: #f6f8fc; font-size: 22px; font-weight: 700; font-family: "DM Sans"; }
+}

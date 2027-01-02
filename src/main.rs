@@ -3,6 +3,7 @@ mod bluetooth;
 mod jellyfin;
 mod library;
 mod server;
+mod share;
 mod wifi;
 
 use jellyfin::{Arrival, Server};
@@ -10,7 +11,7 @@ use library::{Cover, Found, Library, Source, LARGE};
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink};
 use server::Ask;
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, Timer, TimerMode, VecModel};
-use std::{cell::RefCell, collections::{HashMap, HashSet}, fs, path::{Path, PathBuf}, rc::Rc, sync::mpsc::Sender, time::{Duration, Instant}};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, fs, path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicBool, Ordering}, mpsc::Sender, Arc}, net::TcpListener, time::{Duration, Instant}};
 
 slint::include_modules!();
 
@@ -19,8 +20,8 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 /// What the threads beside the screen report.
 pub enum News {
-    /// songs in the folder, and the covers of their albums
-    Files(Vec<Found>, Vec<(String, Cover)>),
+    /// songs in the folder, the covers of their albums, and the size of all files
+    Files(Vec<Found>, Vec<(String, Cover)>, u64),
     /// signed in, or out again with the reason
     Signed(Option<Server>, String),
     Songs(Vec<Found>),
@@ -381,10 +382,13 @@ fn first_in(class: &str) -> Option<PathBuf> {
 /// Reads the music folder again whenever something in it changes.
 fn watch(music: PathBuf, news: Sender<News>) {
     std::thread::spawn(move || {
-        let (mut last, mut known) = (None, HashSet::new());
+        let (mut last, mut before, mut known) = (None, None, HashSet::new());
         loop {
             let files = library::listing(&music);
-            if last.as_ref() != Some(&files) {
+            // while songs are still being copied it waits for the last one
+            let quiet = before.as_ref().is_none_or(|b| *b == files);
+            before = Some(files.clone());
+            if quiet && last.as_ref() != Some(&files) {
                 let found = library::scan(&files);
                 // one cover for each album, and only once
                 let lib = library::arrange(found.clone());
@@ -392,7 +396,7 @@ fn watch(music: PathBuf, news: Sender<News>) {
                     let picture = library::picture(Path::new(&key));
                     (key, library::cover(picture.as_deref(), &a.name, library::SMALL))
                 }).collect();
-                if news.send(News::Files(found, covers)).is_err() { return }
+                if news.send(News::Files(found, covers, files.iter().map(|f| f.1).sum())).is_err() { return }
                 last = Some(files);
             }
             std::thread::sleep(Duration::from_secs(4));
@@ -533,7 +537,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // the folder is read beside the screen, and again when something in it changes
-    watch(music, news.clone());
+    watch(music.clone(), news.clone());
+    let sharing = Rc::new(RefCell::new(None::<Arc<AtomicBool>>));
+    deck.on_share({
+        let (app, sharing, music) = (app.as_weak(), sharing.clone(), music.clone());
+        move |on| {
+            let app = app.unwrap();
+            let deck = app.global::<Deck>();
+            if let Some(old) = sharing.take() { old.store(false, Ordering::SeqCst) }
+            deck.set_share_at("".into());
+            if !on { return }
+            let Some(ip) = share::address() else { return };
+            let started = share::code().and_then(|code| {
+                // the one before may need a moment to let go of the port
+                let listener = (0..5).find_map(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(60)) } TcpListener::bind((ip.as_str(), share::PORT)).ok() }).ok_or(std::io::ErrorKind::AddrInUse)?;
+                let on = Arc::new(AtomicBool::new(true));
+                share::run(listener, music.clone(), code.clone(), on.clone())?;
+                Ok((code, on))
+            });
+            match started {
+                Ok((code, on)) => { *sharing.borrow_mut() = Some(on); deck.set_share_code(code.into()); deck.set_share_at(format!("http://{ip}:{}", share::PORT).into()) }
+                Err(e) => eprintln!("cannot share the music folder: {e}"),
+            }
+        }
+    });
+    // a kernel next to the music can be started again without a computer, see phone/start-player.sh
+    deck.set_returns(phone && Path::new("/boot/Image").exists());
+    deck.on_leave({
+        let app = app.as_weak();
+        move |again| {
+            let app = app.unwrap();
+            let deck = app.global::<Deck>();
+            if deck.get_playing() { deck.invoke_toggle() }
+            app.invoke_changed_something();
+            // the program outside the player's own little world does it, and only on the phone
+            let asked = if phone { fs::write("/run/wpa/leave", if again { "again" } else { "ios" }) } else { Err(std::io::ErrorKind::Unsupported.into()) };
+            if let Err(e) = asked { eprintln!("cannot restart: {e}"); deck.set_leaving(false) }
+        }
+    });
     server::run(settings.with_extension("server"), asked, news);
 
     let (light, battery) = (first_in("backlight").filter(|_| phone), Some(PathBuf::from("/sys/class/power_supply/battery")));
@@ -571,7 +612,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut switch = None;
                 let mut button = None;
                 match news {
-                    News::Files(files, covers) => {
+                    News::Files(files, covers, bytes) => {
+                        deck.set_songs_size(match files.len() { 0 => "No songs yet".into(), 1 => format!("1 song, {}", share::size(bytes)), n => format!("{n} songs, {}", share::size(bytes)) }.into());
                         for (key, cover) in covers { shelf.art.insert(key, cover.into()); }
                         shelf.files = files;
                         changed = true;
@@ -701,6 +743,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 deck.set_date_text(now.format("%A, %B %-d").to_string().into());
                 (apply.borrow_mut())();
             }
+            if ticks == 0 || ticks % 4 == 0 && deck.get_page() == Page::Storage {
+                let room = share::space(&music);
+                deck.set_room_free(share::size(room.free).into());
+                deck.set_room_total(share::size(room.total).into());
+                deck.set_room_used(1. - room.free as f32 / room.total.max(1) as f32);
+                deck.set_lasting(room.lasting);
+            }
+            // the address is only right in this network
+            if ticks % 8 == 0 && deck.get_share_at() != "" && share::address().is_none_or(|ip| deck.get_share_at() != format!("http://{ip}:{}", share::PORT)) { deck.invoke_share(false) }
             if ticks % 8 == 0 { deck.set_wifi(radio("wlan")); deck.set_bluetooth(if deck.get_outputs().row_count() > 1 { 2 } else { radio("bluetooth") }) }
             if ticks % 40 == 0 {
                 if let Some(b) = &battery {

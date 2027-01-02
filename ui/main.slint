@@ -2,6 +2,7 @@ import { Deck, Page, Entry, Album, Song, Artist, Output, Network, Device } from 
 import { Options } from "options.slint";
 import { Ink, Lines, Bold, Plain, Icon, Header } from "look.slint";
 import { ClickWheel } from "wheel.slint";
+import { Splash } from "splash.slint";
 export { Deck, Options, Lines, Album, Song, Artist, Output, Network, Device }
 
 // A list on the upper panel. Drag to scroll, tap to open; the wheel does the same.
@@ -652,6 +653,29 @@ component BluetoothPage inherits TouchPage {
     }
 }
 
+component StoragePage inherits TouchPage {
+    property <bool> shared: Deck.share-at != "";
+    title: "Storage"; content: root.shared ? 424px : 290px;
+    Card {
+        height: 124px;
+        Bold { x: 20px; y: 14px; width: 260px; height: 32px; text: Deck.room-free + " free"; font-size: 24px; }
+        Rectangle { x: 20px; y: 56px; width: 260px; height: 10px; border-radius: 5px; background: Ink.command;
+            accessible-role: progress-indicator; accessible-label: "Storage used"; accessible-value: round(Deck.room-used * 100) + "%";
+            Rectangle { x: 0; width: max(10px, parent.width * clamp(Deck.room-used, 0, 1)); border-radius: 5px; background: Ink.focus; } }
+        Plain { x: 20px; y: 76px; width: 160px; height: 32px; text: Deck.songs-size; font-size: 15px; }
+        Plain { x: 180px; y: 76px; width: 100px; height: 32px; horizontal-alignment: right; text: "of " + Deck.room-total; font-size: 15px; }
+    }
+    Hint { y: 130px; height: 40px; text: Deck.lasting ? "Songs and settings stay after a restart." : "Only in memory: a restart clears songs and settings."; }
+    Switch { y: 178px; name: "Add music"; on: root.shared; enabled: root.shared || Deck.wifi == 2; value: Deck.wifi == 2 || root.shared ? "" : "Needs Wi-Fi"; clicked => { Deck.idle = 0; Deck.share(!root.shared); } }
+    Hint { y: 236px; height: 40px; text: root.shared ? "Open this in the browser of a computer or phone in the same Wi-Fi:" : "Copy songs to this phone from the browser of a computer or another phone."; }
+    if root.shared: Card {
+        y: 288px; height: 124px;
+        Bold { width: 100%; y: 12px; height: 32px; horizontal-alignment: center; text: Deck.share-at; font-size: 19px; }
+        Plain { width: 100%; y: 46px; height: 20px; horizontal-alignment: center; text: "and type this code"; font-size: 14px; }
+        Bold { width: 100%; y: 68px; height: 44px; horizontal-alignment: center; text: Deck.share-code; font-size: 34px; letter-spacing: 4px; color: Ink.focus; }
+    }
+}
+
 // Two things to choose from, side by side, each with a small drawing
 component Choice inherits Rectangle {
     in property <string> text;
@@ -852,6 +876,7 @@ export component Turnmere inherits Window {
     if Deck.screen == Page.wifi: WifiPage { }
     if Deck.screen == Page.password: PasswordPage { }
     if Deck.screen == Page.bluetooth: BluetoothPage { }
+    if Deck.screen == Page.storage: StoragePage { }
     if Deck.screen == Page.search: SearchPage { }
     if Deck.screen == Page.server && Deck.server-state != 2: ServerPage { }
     if Deck.screen == Page.server && Deck.server-state == 2: Panel { title: "Jellyfin"; message: Deck.server-text; actions: ["Done", "Sign out"]; }
@@ -895,7 +920,7 @@ export component Turnmere inherits Window {
         title: "Timer"; content: Deck.minutes.length * 56px; card: true;
         for m[i] in Deck.minutes: TouchLine { y: i * 56px; index: i; name: m == 1 ? "1 minute" : m + " minutes"; }
     }
-    if Deck.screen == Page.note: Panel { title: Options.settings[Deck.subject].name + (Deck.subject == Options.reset ? "?" : ""); message: Options.settings[Deck.subject].note; actions: Deck.subject == Options.reset ? ["Cancel", "Reset"] : ["Done"]; }
+    if Deck.screen == Page.note: Panel { title: Options.settings[Deck.subject].name + (Deck.answers.length > 1 ? "?" : ""); message: Deck.note; actions: Deck.answers; }
     if Deck.screen == Page.timer: Panel { title: "Timer"; number: Deck.time(Deck.timer-left); actions: [Deck.timer-on ? "Pause" : "Resume", "Cancel"]; }
     if Deck.screen == Page.stopwatch: Panel { title: Deck.notice != "" ? Deck.notice : "Stopwatch"; number: Deck.time(Deck.watch-time); actions: [Deck.watch-on ? "Pause" : "Start", "Reset"]; }
     if Deck.screen == Page.elapsed: Panel { title: "Time is up"; message: Deck.playing ? "Timer finished. Music continues." : "Timer finished."; actions: ["Dismiss", "Repeat"]; }
@@ -943,6 +968,13 @@ export component Turnmere inherits Window {
         x: 0; y: 92px; width: 10px; height: 476px;
         pointer-event(e) => { Deck.idle = 0; if (e.kind == PointerEventKind.down) { self.from = self.mouse-x; self.gone = false; } }
         moved => { if (!self.gone && self.mouse-x - self.from > 50px) { self.gone = true; if (Deck.setup && Deck.page == Page.welcome) { Deck.setup-back(); } else { Deck.menu-pressed(); } } }
+    }
+
+    if Deck.leaving: Splash {
+        text: "Restarting…";
+        TouchArea { }
+        // it did not work out: give the player back
+        Timer { interval: 30s; running: true; triggered => { Deck.leaving = false; } }
     }
 
     // the control center comes down over the page and goes up again. It follows the finger, and slides the rest by itself

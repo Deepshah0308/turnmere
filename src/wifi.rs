@@ -71,6 +71,8 @@ impl Radio {
         if fresh { if good { for o in old { self.order(&format!("REMOVE_NETWORK {o}"))? } } else { self.order(&format!("REMOVE_NETWORK {id}"))? } }
         // choosing one switched the others off; they are wanted again when this one is out of reach
         self.order("ENABLE_NETWORK all")?;
+        // kept for the next start, where the settings are kept at all
+        if good { let _ = self.ask("SAVE_CONFIG"); }
         if good { fs::write(Path::new(HERE).with_file_name("renew"), "")? } else { let _ = self.order("REASSOCIATE"); }
         result
     }

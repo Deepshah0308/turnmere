@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 DEBIAN = "https://deb.debian.org/debian/"
 WANTED = ["libxkbcommon0", "xkb-data", "libudev1", "libinput10", "libgbm1", "libstdc++6", "libfontconfig1", "libfreetype6", "libgcc-s1", "libc6", "alsa-utils",
           # Bluetooth headphones
-          "bluez", "bluez-alsa-utils", "dbus-daemon"]
+          "bluez", "bluez-alsa-utils", "dbus-daemon",
+          # to format Turnmere's own partition, see make-storage.sh
+          "e2fsprogs"]
 # only needed to install packages, not to run them
 SKIP = {"debconf", "fonts-dejavu-core", "ttf-bitstream-vera", "fonts-freefont-ttf", "fonts-liberation", "dpkg", "install-info", "ucf", "sensible-utils",
         "udev", "default-dbus-system-bus", "dbus-system-bus", "init-system-helpers", "readline-common"}

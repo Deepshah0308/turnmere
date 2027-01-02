@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turnmere: add music</title>
+<style>
+:root{color-scheme:dark light;--canvas:#10141c;--tile:#202734;--line:#303948;--ink:#f6f8fc;--soft:#b9c4d4;--focus:#80e4ce;--on:#082621;--bad:#ffd080}
+@media(prefers-color-scheme:light){:root{--canvas:#f6f8fb;--tile:#e2e8f0;--line:#cbd5e1;--ink:#101724;--soft:#46536a;--focus:#096557;--on:#fff;--bad:#844100}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.5 "DM Sans",system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:24px}h1{font-size:26px;margin:0}h2{font-size:18px;margin:32px 0 8px}
+section,form{background:var(--tile);border-radius:16px;padding:20px}
+button,.pick{font:inherit;font-weight:700;min-height:44px;padding:8px 20px;border:0;border-radius:12px;background:var(--line);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+.main{background:var(--focus);color:var(--on)}:focus-visible,.pick:focus-within{outline:3px solid var(--focus);outline-offset:3px}
+input[type=text]{font-family:inherit;font-weight:700;font-size:28px;line-height:1;letter-spacing:.2em;width:100%;max-width:240px;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--canvas);color:var(--ink);display:block;margin:8px 0 16px}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;width:0;background:var(--focus)}
+.soft{color:var(--soft)}.bad{color:var(--bad)}p{margin:0 0 8px}
+#drop{margin-top:16px;border:2px dashed var(--line);text-align:center;padding:32px 20px}#drop.over{border-color:var(--focus)}#drop div{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}li span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}li span+span{white-space:nowrap}
+</style></head><body><main>
+<header><svg width="36" height="36" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--focus)" fill-rule="evenodd" d="M16 1a15 15 0 1 0 .01 0M16 11a5 5 0 1 1-.01 0"/></svg><h1>Turnmere</h1></header>
+<form id="door"><label for="code">The code on the phone's screen</label><input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="6" required><button class="main">Connect</button><p id="no" class="bad" role="alert"></p></form>
+<div id="in" hidden>
+<section><strong id="free"></strong><div class="bar"><i id="used"></i></div><p id="memory" class="bad" hidden>The songs are only in the phone's memory for now. A restart clears them.</p></section>
+<section id="drop"><strong>Drop songs here</strong><p class="soft">MP3, FLAC, OGG, M4A, AAC or WAV</p><div><label class="pick main">Choose songs<input type="file" id="files" multiple accept=".mp3,.flac,.ogg,.m4a,.mp4,.aac,.wav"></label><label class="pick">Choose a folder<input type="file" id="folder" webkitdirectory multiple></label></div></section>
+<div id="sending" hidden role="status"><h2 id="what"></h2><div class="bar"><i id="done"></i></div><ul id="trouble"></ul></div>
+<h2 id="count"></h2><ul id="songs"></ul>
+</div></main><script>
+const $=id=>document.getElementById(id),kinds=/\.(mp3|flac|ogg|m4a|mp4|aac|wav)$|(^|\/)(cover\.(jpg|png)|folder\.jpg)$/i
+let code='',have=new Map(),free=0,queue=[],busy=false,sent=0,all=0
+const size=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?Math.round(b/1e6)+' MB':Math.max(1,Math.round(b/1e3))+' KB'
+const url=n=>'/songs/'+n.split('/').map(encodeURIComponent).join('/')
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function out(why){$('in').hidden=true;$('door').hidden=false;$('no').textContent=why}
+async function load(){
+  let r;try{r=await fetch('/songs',{headers:{'X-Code':code}})}catch{out('The phone does not answer. Is "Add music" still on?');return}
+  if(!r.ok){out('That is not the code on the phone.');return}
+  const d=await r.json();have=new Map(d.songs.map(s=>[s.name,s.size]));free=d.free
+  $('door').hidden=true;$('in').hidden=false;$('memory').hidden=d.lasting
+  $('free').textContent=size(d.free)+' free of '+size(d.total);$('used').style.width=100*(1-d.free/d.total)+'%'
+  $('count').textContent=d.songs.length?d.songs.length+(d.songs.length==1?' song':' songs')+' on the phone':'No songs on the phone yet'
+  $('songs').replaceChildren(...d.songs.map(s=>{const li=el('li',''),b=el('button','Delete')
+    b.setAttribute('aria-label','Delete '+s.name);b.onclick=async()=>{if(b.dataset.sure){b.disabled=true;await fetch(url(s.name),{method:'DELETE',headers:{'X-Code':code}}).catch(()=>{});load()}else{b.dataset.sure=1;b.textContent='Really delete?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Delete'},4000)}}
+    li.append(el('span',s.name),el('span',size(s.size),'soft'),b);return li}))
+}
+function trouble(name,why){const li=el('li','');li.append(el('span',name),el('span',why,'bad'));$('trouble').append(li)}
+function add(files){
+  if(!busy){sent=all=0;$('trouble').replaceChildren()}
+  for(const f of files){
+    // from a folder only its name and the file's, which keeps albums apart
+    const name=(f.webkitRelativePath||f.name).split('/').slice(-3).join('/')
+    if(!kinds.test(name)){if(!f.webkitRelativePath)trouble(name,'Not a song');continue}
+    if(have.has(name))continue
+    if(f.size>free){trouble(name,'Not enough room');continue}
+    free-=f.size;all++;queue.push([name,f])
+  }
+  $('sending').hidden=false;if(!all)$('what').textContent='Nothing new to add';next()
+}
+function next(){
+  if(busy)return
+  const one=queue.shift();if(!one){if(all){$('what').textContent='Done';$('done').style.width='100%'}load();return}
+  busy=true;const [name,f]=one,x=new XMLHttpRequest;$('what').textContent='Adding '+(sent+1)+' of '+all+': '+name.split('/').pop()
+  x.upload.onprogress=e=>{$('done').style.width=100*(sent+e.loaded/e.total)/all+'%'}
+  x.onloadend=()=>{busy=false;sent++;if(x.status!=201)trouble(name,x.status&&x.responseText||'The connection broke');next()}
+  x.open('PUT',url(name));x.setRequestHeader('X-Code',code);x.send(f)
+}
+$('door').onsubmit=e=>{e.preventDefault();$('no').textContent='';code=$('code').value.replace(/\D/g,'');load()}
+for(const id of['files','folder'])$(id).onchange=e=>{add([...e.target.files]);e.target.value=''}
+addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').classList.remove('over')})
+addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!$('in').hidden)add([...e.dataTransfer.files])})
+addEventListener('beforeunload',e=>{if(busy)e.preventDefault()})
+</script></body></html>
